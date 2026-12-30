@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48" fill="none">
+  <rect x="0.5" y="0.5" width="47" height="47" rx="4" fill="#121212" stroke="#333333"/>
+  <!-- diagonal arms -->
+  <path d="M16.5 16.5L31.5 31.5M31.5 16.5L16.5 31.5" stroke="#777777" stroke-width="3.2" stroke-linecap="square"/>
+  <!-- rotor rings -->
+  <circle cx="13.5" cy="13.5" r="7.5" fill="#121212" stroke="#ededed" stroke-width="3"/>
+  <circle cx="34.5" cy="13.5" r="7.5" fill="#121212" stroke="#ededed" stroke-width="3"/>
+  <circle cx="13.5" cy="34.5" r="7.5" fill="#121212" stroke="#ededed" stroke-width="3"/>
+  <circle cx="34.5" cy="34.5" r="7.5" fill="#121212" stroke="#ededed" stroke-width="3"/>
+  <!-- rotor hubs -->
+  <circle cx="13.5" cy="13.5" r="1.8" fill="#999999"/>
+  <circle cx="34.5" cy="13.5" r="1.8" fill="#999999"/>
+  <circle cx="13.5" cy="34.5" r="1.8" fill="#999999"/>
+  <circle cx="34.5" cy="34.5" r="1.8" fill="#999999"/>
+  <!-- center chassis (sharper corners to match flat UI controls) -->
+  <rect x="19" y="19" width="10" height="10" rx="1.5" fill="#ededed"/>
+  <rect x="21.5" y="21.5" width="5" height="5" rx="0.5" fill="#121212"/>
+</svg>

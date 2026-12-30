@@ -1,0 +1,28 @@
+# Per-job workspaces
+jobs/
+
+# Python
+.venv/
+.env
+__pycache__/
+*.pyc
+*.db
+
+# Downloaded model weights
+backend/models/
+*.pt
+
+# Node
+node_modules/
+
+# Data — keep only the tiny fixture; raw downloads & generated fixtures are local
+data/raw/
+data/*
+!data/samples/
+data/samples/*
+!data/samples/tiny/
+
+# Scratch & logs
+scratch/
+*.log
+
