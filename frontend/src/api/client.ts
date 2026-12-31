@@ -36,6 +36,12 @@ export class ApiError extends Error {
   }
 }
 
+const API_KEY = (import.meta.env.VITE_API_KEY as string | undefined)?.trim() || ''
+
+function authHeaders(): Record<string, string> {
+  return API_KEY ? { 'X-API-Key': API_KEY } : {}
+}
+
 async function j<T>(res: Response): Promise<T> {
   if (!res.ok) {
     let detail = res.statusText
@@ -54,15 +60,15 @@ const jobPath = (id: string) => `/api/jobs/${encodeURIComponent(id)}`
 
 const realApi: Api = {
   async getHealth() {
-    return j<HealthInfo>(await fetch('/api/health'))
+    return j<HealthInfo>(await fetch('/api/health', { headers: authHeaders() }))
   },
 
   async listJobs() {
-    return j<JobStatus[]>(await fetch('/api/jobs'))
+    return j<JobStatus[]>(await fetch('/api/jobs', { headers: authHeaders() }))
   },
 
   async getJob(id) {
-    return j<JobDetail>(await fetch(jobPath(id)))
+    return j<JobDetail>(await fetch(jobPath(id), { headers: authHeaders() }))
   },
 
   createJob(input, onUploadProgress) {
@@ -81,6 +87,7 @@ const realApi: Api = {
 
       const xhr = new XMLHttpRequest()
       xhr.open('POST', '/api/jobs')
+      if (API_KEY) xhr.setRequestHeader('X-API-Key', API_KEY)
       xhr.upload.onprogress = (e) => {
         if (e.lengthComputable && onUploadProgress) {
           onUploadProgress(e.loaded / e.total)
@@ -103,22 +110,29 @@ const realApi: Api = {
   },
 
   async cancelJob(id) {
-    const res = await fetch(`${jobPath(id)}/cancel`, { method: 'POST' })
+    const res = await fetch(`${jobPath(id)}/cancel`, {
+      method: 'POST',
+      headers: authHeaders(),
+    })
     if (!res.ok) throw new ApiError(res.status, res.statusText || 'cancel failed')
   },
 
   async getLog(id, tail = 200) {
-    const res = await fetch(`${jobPath(id)}/log?tail=${tail}`)
+    const res = await fetch(`${jobPath(id)}/log?tail=${tail}`, {
+      headers: authHeaders(),
+    })
     if (!res.ok) throw new ApiError(res.status, res.statusText)
     return res.text()
   },
 
   async getFiles(id) {
-    return j<FileEntry[]>(await fetch(`${jobPath(id)}/files`))
+    return j<FileEntry[]>(await fetch(`${jobPath(id)}/files`, { headers: authHeaders() }))
   },
 
   async prepareViewer(id) {
-    return j<ViewerMeta>(await fetch(`${jobPath(id)}/files/web/meta.json`))
+    return j<ViewerMeta>(
+      await fetch(`${jobPath(id)}/files/web/meta.json`, { headers: authHeaders() }),
+    )
   },
 
   fileUrl(id, path) {

@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any, Optional
 import numpy as np
 from PIL import ExifTags, Image
 
-from logoscarto.config import settings
+from logoscarto.config import VALID_ODM_QUALITIES, VALID_ODM_RERUN_STAGES, settings
 from logoscarto.engines.base import ReconstructionEngine
 from logoscarto.engines.odm_preflight import ensure_docker_ready
 
@@ -54,9 +54,6 @@ def _inject_exif_gps(src_jpg: Path, dst_jpg: Path, lat: float, lon: float, alt: 
         shutil.copy2(src_jpg, dst_jpg)
 
 
-VALID_ODM_QUALITIES = {"ultra", "high", "medium", "low", "lowest"}
-
-
 def validate_odm_cfg(odm_cfg: Optional[Any]) -> None:
     """Validate ODM configuration values before constructing commands."""
     if not odm_cfg:
@@ -87,6 +84,12 @@ def validate_odm_cfg(odm_cfg: Optional[Any]) -> None:
     if mtg is not None:
         if not isinstance(mtg, (int, float)) or mtg < 0:
             raise ValueError(f"invalid max_time_gap_s {mtg!r}; must be >= 0")
+    rf = getattr(odm_cfg, "rerun_from", None)
+    if rf is not None:
+        if not isinstance(rf, str) or rf.strip().lower() not in VALID_ODM_RERUN_STAGES:
+            raise ValueError(
+                f"invalid rerun_from {rf!r}; choose from {sorted(VALID_ODM_RERUN_STAGES)}"
+            )
 
 
 class OdmEngine(ReconstructionEngine):
@@ -204,7 +207,7 @@ class OdmEngine(ReconstructionEngine):
                 cmd.extend(["--mesh-octree-depth", str(mod)])
             rf = getattr(odm_cfg, "rerun_from", None)
             if rf:
-                cmd.extend(["--rerun-from", str(rf)])
+                cmd.extend(["--rerun-from", rf.strip().lower()])
 
         if (odm_dir / "geo.txt").exists():
             cmd.extend(["--geo", "/datasets/code/geo.txt"])

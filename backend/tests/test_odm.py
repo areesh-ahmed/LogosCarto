@@ -435,8 +435,12 @@ def test_cancellation_cleans_docker_container(tmp_path, monkeypatch):
 # --------------------------------------------------------------------------- #
 @pytest.fixture
 def api(tmp_path, monkeypatch):
+    from api.main import reset_rate_limits
+
     monkeypatch.setattr(settings, "jobs_dir", str(tmp_path / "jobs"))
+    monkeypatch.setattr(settings, "api_key", "")
     monkeypatch.setattr(jobs, "start_worker", lambda: None)
+    reset_rate_limits()
     jobs._q = queue.Queue()
     jobs._cancelled = set()
     jobs._running = {"job_id": None, "proc": None}
@@ -609,7 +613,7 @@ def test_odm_invalid_mesh_size_rejected():
 
     # Validate directly in validate_odm_cfg and build_docker_cmd
     engine = OdmEngine()
-    mock_bad = MagicMock(mesh_size=-1, feature_quality=None, pc_quality=None, mesh_octree_depth=None, max_time_gap_s=None)
+    mock_bad = MagicMock(mesh_size=-1, feature_quality=None, pc_quality=None, mesh_octree_depth=None, max_time_gap_s=None, rerun_from=None)
     with pytest.raises(ValueError, match="mesh_size"):
         engine.build_docker_cmd(Path("."), "test_container", odm_cfg=mock_bad)
 
@@ -624,7 +628,7 @@ def test_odm_invalid_octree_depth_rejected():
         OdmCfg(mesh_octree_depth=-2)
 
     engine = OdmEngine()
-    mock_bad = MagicMock(mesh_octree_depth=18, feature_quality=None, pc_quality=None, mesh_size=None, max_time_gap_s=None)
+    mock_bad = MagicMock(mesh_octree_depth=18, feature_quality=None, pc_quality=None, mesh_size=None, max_time_gap_s=None, rerun_from=None)
     with pytest.raises(ValueError, match="mesh_octree_depth"):
         engine.build_docker_cmd(Path("."), "test_container", odm_cfg=mock_bad)
 
@@ -637,7 +641,7 @@ def test_odm_invalid_quality_values_rejected():
         OdmCfg(pc_quality="super_ultra")
 
     engine = OdmEngine()
-    mock_bad = MagicMock(feature_quality="invalid", pc_quality=None, mesh_size=None, mesh_octree_depth=None, max_time_gap_s=None)
+    mock_bad = MagicMock(feature_quality="invalid", pc_quality=None, mesh_size=None, mesh_octree_depth=None, max_time_gap_s=None, rerun_from=None)
     with pytest.raises(ValueError, match="feature_quality"):
         engine.build_docker_cmd(Path("."), "test_container", odm_cfg=mock_bad)
 
@@ -690,5 +694,52 @@ def test_odm_rerun_from_meshing_support(tmp_path):
     cmd = engine.build_docker_cmd(tmp_path, "logoscarto_odm_test", odm_cfg=cfg.resolved_odm)
     assert "--rerun-from" in cmd
     assert cmd[cmd.index("--rerun-from") + 1] == "odm_meshing"
+
+
+def test_odm_invalid_rerun_from_rejected():
+    """Verify arbitrary or flag-like rerun_from values are rejected."""
+    with pytest.raises(ValueError, match="rerun_from"):
+        OdmCfg(rerun_from="--exec=id")
+    with pytest.raises(ValueError, match="rerun_from"):
+        OdmCfg(rerun_from="not_a_stage")
+
+    engine = OdmEngine()
+    mock_bad = MagicMock(
+        feature_quality=None, pc_quality=None, mesh_size=None,
+        mesh_octree_depth=None, max_time_gap_s=None, rerun_from="--bad-flag",
+    )
+    with pytest.raises(ValueError, match="rerun_from"):
+        engine.build_docker_cmd(Path("."), "test_container", odm_cfg=mock_bad)
+
+
+def test_odm_normalize_multipass_downsample(tmp_path, monkeypatch):
+    """Verify multi-pass voxel downsampling does not crash with IndexError."""
+    laspy = pytest.importorskip("laspy")
+    from logoscarto.engines import normalize
+
+    monkeypatch.setattr(normalize, "WEB_MAX_POINTS", 10)
+    odm_dir = tmp_path / "odm"
+    odm_geo = odm_dir / "odm_georeferencing"
+    odm_geo.mkdir(parents=True)
+    paths = JobPaths.for_job(tmp_path / "job").ensure()
+
+    rng = np.random.default_rng(7)
+    n = 200
+    hdr = laspy.LasHeader(point_format=3, version="1.4")
+    hdr.scales = [0.001, 0.001, 0.001]
+    las = laspy.LasData(hdr)
+    las.x = rng.uniform(0, 1.0, n)
+    las.y = rng.uniform(0, 1.0, n)
+    las.z = rng.uniform(0, 1.0, n)
+    las.red = rng.integers(0, 256, n, dtype=np.uint16)
+    las.green = rng.integers(0, 256, n, dtype=np.uint16)
+    las.blue = rng.integers(0, 256, n, dtype=np.uint16)
+    las.write(str(odm_geo / "odm_georeferenced_model.las"))
+
+    count, bbox, _ = normalize.normalize_pointcloud(odm_dir, paths, None, MagicMock())
+    assert count == n
+    assert bbox is not None
+    web_cloud = read_ply(paths.outputs_web / "pointcloud.ply")
+    assert len(web_cloud["x"]) <= 10
 
 

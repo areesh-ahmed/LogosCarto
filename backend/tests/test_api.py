@@ -6,7 +6,7 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from api import jobs
-from api.main import _serve, app
+from api.main import _job_dir, _serve, app, reset_rate_limits
 from logoscarto.config import settings
 
 
@@ -30,7 +30,9 @@ class _FakeProc:
 @pytest.fixture
 def api(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "jobs_dir", str(tmp_path / "jobs"))
+    monkeypatch.setattr(settings, "api_key", "")
     monkeypatch.setattr(jobs, "start_worker", lambda: None)      # no background thread
+    reset_rate_limits()
     jobs._q = queue.Queue()
     jobs._cancelled = set()
     jobs._running = {"job_id": None, "proc": None}
@@ -136,3 +138,58 @@ def test_startup_recovery(tmp_path, monkeypatch):
     assert json.loads((root / "r1" / "status.json").read_text())["state"] == "failed"
     assert "interrupted" in json.loads((root / "r1" / "status.json").read_text())["message"]
     assert [jobs._q.get_nowait() for _ in range(2)] == ["q2", "q1"]   # by created_at
+
+
+def test_job_dir_rejects_traversal_and_dot_segments(api):
+    for bad in ("..", ".", "../outside", "a..b", "foo/bar", "foo\\bar"):
+        with pytest.raises(HTTPException) as exc:
+            _job_dir(bad)
+        assert exc.value.status_code == 404
+    assert jobs.cancel("..") is False
+    assert api.post("/api/jobs/%2e%2e/cancel").status_code == 404
+
+
+def test_cancel_skips_docker_for_native_and_handles_missing_docker(tmp_path, monkeypatch):
+    from unittest.mock import patch
+
+    monkeypatch.setattr(settings, "jobs_dir", str(tmp_path / "jobs"))
+    native_dir = jobs.jobs_root() / "native-job"
+    native_dir.mkdir(parents=True)
+    jobs.init_status(native_dir, "native-job", "fast", engine="logoscarto")
+    with patch("subprocess.run") as mock_sub:
+        assert jobs.cancel("native-job") is True
+        mock_sub.assert_not_called()
+
+    odm_dir = jobs.jobs_root() / "odm-no-docker"
+    odm_dir.mkdir(parents=True)
+    jobs.init_status(odm_dir, "odm-no-docker", "fast", engine="odm")
+    with patch("subprocess.run", side_effect=FileNotFoundError("docker")):
+        assert jobs.cancel("odm-no-docker") is True
+    st = json.loads((odm_dir / "status.json").read_text(encoding="utf-8"))
+    assert st["state"] == "failed" and st["message"] == "cancelled"
+
+
+def test_api_key_auth_when_configured(api, monkeypatch):
+    monkeypatch.setattr(settings, "api_key", "s3cr3t-token")
+
+    h = api.get("/api/health")
+    assert h.status_code == 200
+    assert h.json()["auth_required"] is True
+    assert h.json()["running_job"] is None
+
+    assert api.get("/api/jobs").status_code == 401
+    assert api.get("/api/jobs", headers={"X-API-Key": "wrong"}).status_code == 401
+    assert api.get("/api/jobs", headers={"X-API-Key": "s3cr3t-token"}).status_code == 200
+    assert api.get(
+        "/api/jobs", headers={"Authorization": "Bearer s3cr3t-token"}
+    ).status_code == 200
+
+
+def test_rate_limit_returns_429(api, monkeypatch):
+    monkeypatch.setattr(settings, "rate_limit_per_min", 2)
+    reset_rate_limits()
+    assert api.get("/api/jobs").status_code == 200
+    assert api.get("/api/jobs").status_code == 200
+    r = api.get("/api/jobs")
+    assert r.status_code == 429
+    assert r.headers.get("retry-after") == "60"

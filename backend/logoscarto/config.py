@@ -26,6 +26,11 @@ class Settings(BaseSettings):
     odm_image: str = "opendronemap/odm:3.6.2"
     odm_gpu_image: str = "opendronemap/odm:3.6.2-gpu"
     odm_use_gpu: bool = False
+    # Optional API security settings (LOGOSCARTO_API_KEY, LOGOSCARTO_RATE_LIMIT_*).
+    # Leave api_key empty only for local single-user development on 127.0.0.1.
+    api_key: str = ""
+    rate_limit_per_min: int = 300
+    rate_limit_create_per_min: int = 20
 
 
 settings = Settings()
@@ -168,6 +173,21 @@ class MeshCfg(BaseModel):
 
 
 VALID_ODM_QUALITIES = {"ultra", "high", "medium", "low", "lowest"}
+VALID_ODM_RERUN_STAGES = frozenset({
+    "dataset",
+    "split",
+    "merge",
+    "opensfm",
+    "openmvs",
+    "odm_filterpoints",
+    "odm_meshing",
+    "mvs_texturing",
+    "odm_georeferencing",
+    "odm_dem",
+    "odm_orthophoto",
+    "odm_report",
+    "odm_postprocess",
+})
 
 
 class OdmCfg(BaseModel):
@@ -215,6 +235,18 @@ class OdmCfg(BaseModel):
     def _validate_max_time_gap(cls, v: Optional[float]) -> Optional[float]:
         if v is not None and v < 0:
             raise ValueError(f"invalid max_time_gap_s {v!r}; must be >= 0")
+        return v
+
+    @field_validator("rerun_from")
+    @classmethod
+    def _validate_rerun_from(cls, v: Optional[str]) -> Optional[str]:
+        if v is not None:
+            v_clean = v.strip().lower()
+            if v_clean not in VALID_ODM_RERUN_STAGES:
+                raise ValueError(
+                    f"invalid rerun_from {v!r}; choose from {sorted(VALID_ODM_RERUN_STAGES)}"
+                )
+            return v_clean
         return v
 
 

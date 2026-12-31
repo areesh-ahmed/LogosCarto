@@ -67,6 +67,18 @@ def test_voxel_downsample_reduces_and_keeps_columns():
     assert len(dx) == 2 and len(dc["r"]) == 2
 
 
+def test_export_multipass_downsample_no_index_error(tmp_path, monkeypatch):
+    from logoscarto.util.ply import read_ply
+
+    monkeypatch.setattr(export, "WEB_MAX_POINTS", 10)
+    paths = _write_export_job(tmp_path, georeferenced=False, n_pts=200)
+    monkeypatch.setattr(pipeline, "STAGES", [("export", export.run)])
+    pipeline.run_job(paths.root, JobConfig(video_path="x"))
+
+    web_cloud = read_ply(paths.outputs_web / "pointcloud.ply")
+    assert len(web_cloud["x"]) <= 10
+
+
 def test_rasterise_max_z_and_mean_rgb():
     # two cells, cell=1 m; cell (0,0) has z {1,3}, cell (1,0) has z {2}
     e = np.array([0.2, 0.7, 1.5])

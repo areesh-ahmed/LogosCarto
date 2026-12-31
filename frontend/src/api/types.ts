@@ -102,6 +102,7 @@ export interface HealthInfo {
   pycolmap_version: string
   queue_len: number
   running_job: string | null
+  auth_required?: boolean
 }
 
 // GET /api/jobs/{id}/files — paths relative to outputs/.

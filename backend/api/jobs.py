@@ -189,10 +189,27 @@ def _kill_tree(proc: subprocess.Popen) -> None:
         pass
 
 
+def _cleanup_odm_container(container_name: str) -> None:
+    """Best-effort Docker stop/rm for an ODM job container."""
+    for args in (
+        ["docker", "stop", "-t", "2", container_name],
+        ["docker", "rm", "-f", container_name],
+    ):
+        try:
+            subprocess.run(args, capture_output=True, check=False, timeout=10)
+        except (FileNotFoundError, subprocess.SubprocessError, OSError):
+            return
+
+
 def cancel(job_id: str) -> bool:
-    job_dir = jobs_root() / job_id
-    if not job_dir.exists():
+    root = jobs_root().resolve()
+    if not job_id or "/" in job_id or "\\" in job_id or ".." in job_id:
         return False
+    job_dir = (root / job_id).resolve()
+    if job_dir.parent != root or not job_dir.is_dir():
+        return False
+    st = _read_status(job_dir)
+    is_odm = (st.get("engine") or "logoscarto") == "odm"
     container_name = f"logoscarto_odm_{job_id}"
     with _lock:
         if _running["job_id"] == job_id and _running["proc"] is not None:
@@ -200,17 +217,17 @@ def cancel(job_id: str) -> bool:
             _cancelled.add(job_id)
         else:
             proc = None
-            state = _read_status(job_dir).get("state")
+            state = st.get("state")
             if state in ("queued", None, "running"):
                 _cancelled.add(job_id)                     # skipped on dequeue
-                subprocess.run(["docker", "stop", "-t", "2", container_name], capture_output=True, check=False)
-                subprocess.run(["docker", "rm", "-f", container_name], capture_output=True, check=False)
+                if is_odm:
+                    _cleanup_odm_container(container_name)
                 write_status(job_dir, {"state": "failed", "message": "cancelled"})
                 return True
             return False
     _kill_tree(proc)
-    subprocess.run(["docker", "stop", "-t", "2", container_name], capture_output=True, check=False)
-    subprocess.run(["docker", "rm", "-f", container_name], capture_output=True, check=False)
+    if is_odm:
+        _cleanup_odm_container(container_name)
     write_status(job_dir, {"state": "failed", "message": "cancelled"})
     return True
 

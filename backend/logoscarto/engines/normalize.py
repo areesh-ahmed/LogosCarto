@@ -168,12 +168,13 @@ def normalize_pointcloud(odm_dir: Path, paths, origin: Optional[dict], log) -> t
             las.write(str(out_las))
 
         # Downsampled web asset for browser viewer
+        orig_cols = {"red": r8, "green": g8, "blue": b8}
         w_xyz = xyz_enu
-        w_cols = {"red": r8, "green": g8, "blue": b8}
+        w_cols = orig_cols
         if len(w_xyz) > WEB_MAX_POINTS:
             voxel = 0.1
             while len(w_xyz) > WEB_MAX_POINTS:
-                w_xyz, w_cols = _voxel_downsample(xyz_enu, w_cols, voxel)
+                w_xyz, w_cols = _voxel_downsample(xyz_enu, orig_cols, voxel)
                 voxel *= 1.4
 
         write_ply(

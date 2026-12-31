@@ -3,17 +3,30 @@
 from __future__ import annotations
 
 import json
+import logging
+import re
+import secrets
+import threading
+import time
+from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
 from logoscarto.config import PRESETS, GeorefCfg, JobConfig, settings
 
 from . import jobs
+
+log = logging.getLogger("logoscarto.api")
+
+_JOB_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+_RATE_WINDOW_S = 60.0
+_rate_lock = threading.Lock()
+_rate_hits: dict[tuple[str, str], deque[float]] = defaultdict(deque)
 
 _MEDIA = {
     ".ply": "application/octet-stream", ".las": "application/octet-stream",
@@ -23,14 +36,90 @@ _MEDIA = {
 }
 
 
+def reset_rate_limits() -> None:
+    """Clear in-memory rate-limit counters (used by tests)."""
+    with _rate_lock:
+        _rate_hits.clear()
+
+
+def _extract_api_key(request: Request) -> str:
+    header = request.headers.get("x-api-key")
+    if header:
+        return header.strip()
+    auth = request.headers.get("authorization", "")
+    if auth.lower().startswith("bearer "):
+        return auth[7:].strip()
+    return ""
+
+
+def _is_authenticated(request: Request) -> bool:
+    expected = settings.api_key
+    if not expected:
+        return True
+    provided = _extract_api_key(request)
+    return bool(provided) and secrets.compare_digest(provided, expected)
+
+
+def _check_rate_limit(client_ip: str, bucket: str, limit: int) -> bool:
+    """Return True if the request is allowed, False if limit is exceeded."""
+    if limit <= 0:
+        return True
+    now = time.monotonic()
+    cutoff = now - _RATE_WINDOW_S
+    key = (client_ip, bucket)
+    with _rate_lock:
+        dq = _rate_hits[key]
+        while dq and dq[0] <= cutoff:
+            dq.popleft()
+        if len(dq) >= limit:
+            return False
+        dq.append(now)
+        return True
+
+
 @asynccontextmanager
 async def _lifespan(app: FastAPI):
+    if not settings.api_key:
+        log.warning(
+            "LOGOSCARTO_API_KEY is not set; API endpoints are unauthenticated. "
+            "Bind to 127.0.0.1 for local use or set LOGOSCARTO_API_KEY before exposing the server."
+        )
     jobs.start_worker()
     jobs.recover_on_startup()
     yield
 
 
 app = FastAPI(title="LogosCarto", lifespan=_lifespan)
+
+
+@app.middleware("http")
+async def _security_middleware(request: Request, call_next):
+    path = request.url.path
+    if path.startswith("/api/") and request.method != "OPTIONS":
+        client_ip = request.client.host if request.client else "unknown"
+        if not _check_rate_limit(client_ip, "api", settings.rate_limit_per_min):
+            return JSONResponse(
+                status_code=429,
+                content={"detail": "rate limit exceeded"},
+                headers={"Retry-After": "60"},
+            )
+        if path != "/api/health" and not _is_authenticated(request):
+            return JSONResponse(
+                status_code=401,
+                content={"detail": "invalid or missing API key"},
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        if path == "/api/jobs" and request.method == "POST":
+            if not _check_rate_limit(client_ip, "create", settings.rate_limit_create_per_min):
+                return JSONResponse(
+                    status_code=429,
+                    content={"detail": "job creation rate limit exceeded"},
+                    headers={"Retry-After": "60"},
+                )
+    return await call_next(request)
+
+
+# Added after _security_middleware so CORS headers apply to 401/429 responses too.
 app.add_middleware(
     CORSMiddleware, allow_origins=["http://localhost:5173"],
     allow_methods=["*"], allow_headers=["*"],
@@ -41,8 +130,11 @@ app.add_middleware(
 # helpers
 # --------------------------------------------------------------------------- #
 def _job_dir(job_id: str) -> Path:
-    d = jobs.jobs_root() / job_id
-    if "/" in job_id or "\\" in job_id or not d.exists():
+    if not _JOB_ID_RE.match(job_id) or ".." in job_id:
+        raise HTTPException(404, f"unknown job {job_id!r}")
+    root = jobs.jobs_root().resolve()
+    d = (root / job_id).resolve()
+    if d.parent != root or not d.is_dir():
         raise HTTPException(404, f"unknown job {job_id!r}")
     return d
 
@@ -90,7 +182,7 @@ def _serve(base: Path, rel: str) -> FileResponse:
 # routes
 # --------------------------------------------------------------------------- #
 @app.get("/api/health")
-def health() -> dict:
+def health(request: Request) -> dict:
     import pycolmap
 
     from logoscarto.engines.odm_preflight import probe_docker
@@ -103,6 +195,7 @@ def health() -> dict:
         gpu_name = torch.cuda.get_device_name(0) if torch_cuda else None
     except Exception:                                       # noqa: BLE001
         torch_cuda, gpu_name = False, None
+    authed = _is_authenticated(request)
     return {
         "torch_cuda": torch_cuda,
         "gpu_name": gpu_name,
@@ -110,7 +203,8 @@ def health() -> dict:
         "docker": probe_docker(settings.odm_image),
         "pycolmap_version": pycolmap.__version__,
         "queue_len": jobs.queue_len(),
-        "running_job": jobs.running_job(),
+        "running_job": jobs.running_job() if authed else None,
+        "auth_required": bool(settings.api_key),
     }
 
 

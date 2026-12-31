@@ -263,12 +263,13 @@ def run(ctx: "StageContext") -> dict:
     traj_enu = [[round(c[1], 3), round(c[2], 3), round(c[3], 3)] for c in cams]
 
     # ---- web assets ---------------------------------------------------
-    w_xyz, w_cols = xyz, {"red": rgb[:, 0], "green": rgb[:, 1], "blue": rgb[:, 2],
-                          "views": views}
+    orig_cols = {"red": rgb[:, 0], "green": rgb[:, 1], "blue": rgb[:, 2],
+                 "views": views}
+    w_xyz, w_cols = xyz, orig_cols
     if len(w_xyz) > WEB_MAX_POINTS:
         vx = max(cell / 4, med_sp)
         while len(w_xyz) > WEB_MAX_POINTS:
-            w_xyz, w_cols = _voxel_downsample(xyz, w_cols, vx)
+            w_xyz, w_cols = _voxel_downsample(xyz, orig_cols, vx)
             vx *= 1.3
     conf = _conf_from_views(w_cols["views"])
     write_ply(web / "pointcloud.ply", w_xyz.astype(np.float32), {
