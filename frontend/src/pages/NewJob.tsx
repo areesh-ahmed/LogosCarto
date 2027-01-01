@@ -1,3 +1,4 @@
+import { useQuery } from '@tanstack/react-query'
 import type { FormEvent } from 'react'
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -8,8 +9,8 @@ import { ProgressBar } from '../components/ProgressBar'
 import { SegmentedControl } from '../components/SegmentedControl'
 import { Toggle } from '../components/Toggle'
 
-const GB = 1024 ** 3
 const MB = 1024 ** 2
+const DEFAULT_MAX_UPLOAD_MB = 2048
 
 const PRESETS: { value: Preset; label: string; hint: string }[] = [
   { value: 'fast', label: 'fast', hint: 'preview, ~minutes, 150 keyframes' },
@@ -24,6 +25,12 @@ const ENGINES: { value: ReconstructionEngine; label: string; hint: string }[] = 
 
 export function NewJob() {
   const navigate = useNavigate()
+  const { data: health } = useQuery({
+    queryKey: ['health'],
+    queryFn: () => api.getHealth(),
+    staleTime: 30_000,
+  })
+  const maxUploadBytes = (health?.max_upload_mb ?? DEFAULT_MAX_UPLOAD_MB) * MB
 
   const [video, setVideo] = useState<File | null>(null)
   const [videoErr, setVideoErr] = useState<string>()
@@ -77,7 +84,7 @@ export function NewJob() {
       <FileDrop
         label="Drone video"
         accept={['.mp4', '.mov', '.mkv', '.avi']}
-        maxBytes={20 * GB}
+        maxBytes={maxUploadBytes}
         file={video}
         error={videoErr}
         onFile={(f, err) => {
@@ -90,7 +97,7 @@ export function NewJob() {
         label="Telemetry"
         optional
         accept={['.srt', '.csv']}
-        maxBytes={64 * MB}
+        maxBytes={Math.min(64 * MB, maxUploadBytes)}
         file={telemetry}
         error={telErr}
         onFile={(f, err) => {

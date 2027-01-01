@@ -103,6 +103,7 @@ export interface HealthInfo {
   queue_len: number
   running_job: string | null
   auth_required?: boolean
+  max_upload_mb?: number
 }
 
 // GET /api/jobs/{id}/files — paths relative to outputs/.

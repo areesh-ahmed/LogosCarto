@@ -193,3 +193,15 @@ def test_rate_limit_returns_429(api, monkeypatch):
     r = api.get("/api/jobs")
     assert r.status_code == 429
     assert r.headers.get("retry-after") == "60"
+
+
+def test_health_exposes_max_upload_mb_and_early_413(api, monkeypatch):
+    monkeypatch.setattr(settings, "max_upload_mb", 1)
+    assert api.get("/api/health").json()["max_upload_mb"] == 1
+    with api.stream(
+        "POST",
+        "/api/jobs",
+        content=iter([b""]),
+        headers={"Content-Length": str(50 << 20), "Content-Type": "multipart/form-data; boundary=x"},
+    ) as r:
+        assert r.status_code == 413

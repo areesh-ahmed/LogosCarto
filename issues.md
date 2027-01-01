@@ -71,14 +71,9 @@ A static audit of the LogosCarto repository covering bugs, security gaps, geospa
 - **Where:** [scale.ts](file:///c:/Users/WIN11/LogosCarto/frontend/src/lib/scale.ts#L15-L27), [JobDetail.tsx](file:///c:/Users/WIN11/LogosCarto/frontend/src/pages/JobDetail.tsx#L56-L61)
 - **Fix applied:** Checked `meta?.georeferenced`, `metrics.stages.georef.georeferenced`, and `metrics.stages.normalize.georeferenced`, defaulting to `false` (`rel. units`) until explicitly confirmed, and updated `JobDetail.tsx` to check both `georef` and `normalize` before showing the unscaled warning banner.
 
-### H6. Frontend upload limit (20 GB) contradicts backend limit (2 GB)
-- **Where:**
-  - [NewJob.tsx](file:///c:/Users/WIN11/LogosCarto/frontend/src/pages/NewJob.tsx#L80) (`maxBytes={20 * GB}`)
-  - [config.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/config.py#L23) (`max_upload_mb: int = 2048`)
-  - [main.py](file:///c:/Users/WIN11/LogosCarto/backend/api/main.py#L145) (`limit - used`)
-- **Cause:** The UI accepts videos up to 20 GB while the backend rejects total uploads over 2048 MiB with HTTP 413 (after streaming the first 2 GB to disk!).
-- **Impact:** Users can wait minutes uploading a 2–20 GB 4K video only to receive a generic `Payload Too Large` failure.
-- **Fix:** Align the frontend limit with backend config (e.g. expose `max_upload_mb` via `/api/health`) and check `Content-Length` early where possible.
+### H6. [FIXED] Frontend upload limit (20 GB) contradicts backend limit (2 GB)
+- **Where:** [main.py](file:///c:/Users/WIN11/LogosCarto/backend/api/main.py#L106-L119), [main.py](file:///c:/Users/WIN11/LogosCarto/backend/api/main.py#L221), [NewJob.tsx](file:///c:/Users/WIN11/LogosCarto/frontend/src/pages/NewJob.tsx#L27-L102)
+- **Fix applied:** Exposed `max_upload_mb` from `/api/health`, added an early `Content-Length` check in `_security_middleware` returning HTTP `413` before spooling oversized multipart uploads (with 16 MiB multipart framing allowance), and updated `NewJob.tsx` to read `max_upload_mb` from `/api/health` (defaulting to `2048` MB instead of `20` GB). Added regression test in `test_api.py`.
 
 ### H7. Non-standard JSON `NaN` can break browser `response.json()`
 - **Where:** [georef.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/stages/georef.py#L176-L185), [georef.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/stages/georef.py#L358-L363), [pipeline.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/pipeline.py#L90)

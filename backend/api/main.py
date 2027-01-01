@@ -116,6 +116,18 @@ async def _security_middleware(request: Request, call_next):
                     content={"detail": "job creation rate limit exceeded"},
                     headers={"Retry-After": "60"},
                 )
+            cl_header = request.headers.get("content-length")
+            if cl_header:
+                try:
+                    cl_val = int(cl_header)
+                except ValueError:
+                    cl_val = -1
+                max_bytes = settings.max_upload_mb * (1 << 20) + (16 << 20)
+                if cl_val > max_bytes:
+                    return JSONResponse(
+                        status_code=413,
+                        content={"detail": f"upload exceeds {settings.max_upload_mb} MB"},
+                    )
     return await call_next(request)
 
 
@@ -205,6 +217,7 @@ def health(request: Request) -> dict:
         "queue_len": jobs.queue_len(),
         "running_job": jobs.running_job() if authed else None,
         "auth_required": bool(settings.api_key),
+        "max_upload_mb": settings.max_upload_mb,
     }
 
 

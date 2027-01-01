@@ -370,6 +370,7 @@ const MOCK_HEALTH: HealthInfo = {
   pycolmap_version: '4.2.0',
   queue_len: 0,
   running_job: null,
+  max_upload_mb: 2048,
 }
 
 const MOCK_FILES: FileEntry[] = [
