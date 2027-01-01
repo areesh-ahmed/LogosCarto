@@ -19,7 +19,7 @@ if TYPE_CHECKING:
     from logoscarto.pipeline import StageContext
 
 # stages whose wall time scales with the number of frames / keyframes
-_FRAME_DEPENDENT = ("ingest", "keyframes", "masking", "sfm", "dense", "mesh")
+_FRAME_DEPENDENT = ("ingest", "keyframes", "masking", "sfm", "dense", "mesh", "odm", "normalize")
 
 
 def project_10min(per_stage_s: dict, total_s: float, keyframes: int,
@@ -57,7 +57,14 @@ def _coverage_pct(dsm_tif: Path, dense_en: np.ndarray, cell: float) -> float:
     denom = int(inside.sum())
     if denom == 0:
         return 0.0
-    occupied = ((arr.ravel() != nodata) & inside).sum()
+    flat = arr.ravel()
+    if nodata is None:
+        valid = np.isfinite(flat)
+    elif isinstance(nodata, (float, np.floating)) and np.isnan(nodata):
+        valid = ~np.isnan(flat)
+    else:
+        valid = flat != nodata
+    occupied = (valid & inside).sum()
     return round(100.0 * occupied / denom, 2)
 
 
@@ -66,10 +73,11 @@ def run(ctx: "StageContext") -> dict:
     t0 = perf_counter()
     m = json.loads(paths.metrics_json.read_text(encoding="utf-8"))
     st = m["stages"]
-    g, s, dn, mh, ex = (st.get(k, {}) for k in
-                        ("georef", "sfm", "dense", "mesh", "export"))
+    g, s, dn, mh, ex, norm = (st.get(k, {}) for k in
+                              ("georef", "sfm", "dense", "mesh", "export", "normalize"))
     ing = st.get("ingest", {})
     kf = st.get("keyframes", {})
+    is_odm = bool(norm) or getattr(ctx.cfg, "engine", "logoscarto") == "odm"
 
     # ---- accuracy ----------------------------------------------------
     if g.get("georeferenced"):
@@ -83,6 +91,16 @@ def run(ctx: "StageContext") -> dict:
             "scale_drift_pct": g.get("scale_drift_pct"),
             "mean_reproj_px": s.get("mean_reproj_px"),
         }
+    elif norm.get("georeferenced"):
+        accuracy = {
+            "branch": "odm",
+            "rmse_h": None, "rmse_v": None,
+            "holdout_rmse_h": None, "holdout_rmse_v": None,
+            "inliers": None, "pairs": None,
+            "excluded_images": 0,
+            "scale_drift_pct": None,
+            "mean_reproj_px": None,
+        }
     else:
         accuracy = "n/a — no GPS telemetry"
 
@@ -90,23 +108,33 @@ def run(ctx: "StageContext") -> dict:
     duration_s = float(ing.get("video", {}).get("duration_s") or 0.0)
     keyframes = int(kf.get("keyframes") or 0)
     coverage = None
-    if dn.get("dense") and (paths.outputs / "dsm.tif").exists():
-        d = read_ply(paths.dense_fused)
+    dsm_path = paths.outputs / "dsm.tif"
+    cloud_path = paths.dense_fused if paths.dense_fused.exists() else (paths.outputs / "pointcloud.ply")
+    if (
+        (dn.get("dense") or norm.get("has_dsm"))
+        and dsm_path.exists()
+        and paths.georef_origin.exists()
+        and cloud_path.exists()
+    ):
+        d = read_ply(cloud_path)
         origin = json.loads(paths.georef_origin.read_text(encoding="utf-8"))
         lat, lon, _ = geo.enu_to_wgs84(d["x"], d["y"], d["z"], origin)
         from pyproj import Transformer
 
         e, n = Transformer.from_crs(4326, int(origin["utm_epsg"]),
                                     always_xy=True).transform(lon, lat)
-        coverage = _coverage_pct(paths.outputs / "dsm.tif",
+        coverage = _coverage_pct(dsm_path,
                                  np.column_stack([e, n]),
                                  float(ex.get("dsm_cell_m") or 1.0))
+    dense_points = dn.get("points") if dn.get("points") is not None else norm.get("points")
     completeness = {
-        "registered_pct": s.get("registered_pct"),
-        "dense_points": dn.get("points"),
-        "points_per_m2": dn.get("points_per_m2"),
+        "registered_pct": s.get("registered_pct") if not is_odm else norm.get("registered_pct"),
+        "dense_points": dense_points,
+        "points_per_m2": dn.get("points_per_m2") if not is_odm else norm.get("points_per_m2"),
         "coverage_pct": coverage,
-        "mesh_surface_area_m2": mh.get("surface_area_m2"),
+        "mesh_surface_area_m2": (
+            mh.get("surface_area_m2") if not is_odm else norm.get("mesh_surface_area_m2")
+        ),
     }
 
     # ---- speed -----------------------------------------------------
@@ -129,9 +157,12 @@ def run(ctx: "StageContext") -> dict:
 
     _write_summary_md(paths.summary_md, summary, kf10)
     holdout_h = accuracy["holdout_rmse_h"] if isinstance(accuracy, dict) else None
-    ctx.log.info("validate: holdout_h=%.2fm registered=%.0f%% coverage=%s%%",
-                 holdout_h or 0.0,
-                 completeness["registered_pct"] or 0.0, coverage)
+    ctx.log.info(
+        "validate: holdout_h=%s registered=%s coverage=%s",
+        f"{holdout_h:.2f}m" if holdout_h is not None else "n/a",
+        f"{completeness['registered_pct']:.0f}%" if completeness["registered_pct"] is not None else "n/a",
+        f"{coverage:.2f}%" if coverage is not None else "n/a",
+    )
     return {"summary": summary, "coverage_pct": coverage,
             "seconds": round(perf_counter() - t0, 3)}
 

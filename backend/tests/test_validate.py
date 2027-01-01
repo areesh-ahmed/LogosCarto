@@ -104,3 +104,44 @@ def test_validate_accuracy_present_with_gps(tmp_path, monkeypatch):
     assert isinstance(summary["accuracy"], dict)
     assert summary["accuracy"]["holdout_rmse_h"] == 1.5
     assert summary["completeness"]["registered_pct"] == 90.0
+
+
+def test_coverage_pct_handles_none_and_nan_nodata(tmp_path):
+    pytest.importorskip("rasterio")
+    cell = 1.0
+    e0, n1 = 500_000.0, 4_570_020.0
+    gx = e0 + np.linspace(0.5, 19.5, 12)
+    gy = (n1 - 20) + np.linspace(0.5, 19.5, 12)
+    xx, yy = np.meshgrid(gx, gy)
+    dense_en = np.column_stack([xx.ravel(), yy.ravel()])
+
+    dsm_none = np.full((20, 20), 5.0, np.float32)
+    _write_geotiff(tmp_path / "none.tif", dsm_none, e0, n1, cell, 32617, nodata=None)
+    assert _coverage_pct(tmp_path / "none.tif", dense_en, cell) == pytest.approx(100.0)
+
+    dsm_nan = np.full((20, 20), 5.0, np.float32)
+    dsm_nan[10, 10] = np.nan
+    _write_geotiff(tmp_path / "nan.tif", dsm_nan, e0, n1, cell, 32617, nodata=float("nan"))
+    cov = _coverage_pct(tmp_path / "nan.tif", dense_en, cell)
+    assert 98.0 <= cov < 100.0
+
+
+def test_validate_reads_odm_normalize_metrics(tmp_path, monkeypatch):
+    paths = JobPaths.for_job(tmp_path / "job").ensure()
+    stages = {
+        "ingest": {"video": {"duration_s": 20.0}, "seconds": 1.0},
+        "keyframes": {"keyframes": 30, "seconds": 2.0},
+        "odm": {"engine": "odm", "images": 30, "seconds": 50.0},
+        "normalize": {
+            "engine": "odm", "georeferenced": True, "points": 5000,
+            "triangles": 1200, "has_dsm": False, "has_ortho": False, "seconds": 3.0,
+        },
+    }
+    paths.metrics_json.write_text(json.dumps({"stages": stages, "total_seconds": 56.0}), encoding="utf-8")
+    monkeypatch.setattr(pipeline, "ODM_STAGES", [("validate", validate.run)])
+    pipeline.run_job(tmp_path / "job", JobConfig(engine="odm", video_path="x"))
+
+    summary = json.loads(paths.metrics_json.read_text(encoding="utf-8"))["stages"]["validate"]["summary"]
+    assert isinstance(summary["accuracy"], dict)
+    assert summary["accuracy"]["branch"] == "odm"
+    assert summary["completeness"]["dense_points"] == 5000

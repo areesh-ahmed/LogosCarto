@@ -59,15 +59,9 @@ A static audit of the LogosCarto repository covering bugs, security gaps, geospa
 - **Where:** [normalize.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/engines/normalize.py#L77-L132), [normalize.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/engines/normalize.py#L254-L360)
 - **Fix applied:** Added shared `_resolve_odm_epsg()`, `_parse_odm_geo_offset()`, `_utm_to_enu_xyz()`, and `_glb_axes()`. When georeferenced, `normalize_mesh()` now prefers `odm_textured_model_geo.obj`, applies any `(offset_x, offset_y)` from `odm_georeferencing_model_geo.txt`, transforms vertices into the same local ENU frame as `pointcloud.ply` (and exports `model.glb` in glTF `+Y`-up axes), and logs a warning if only a local `odm_textured_model.obj` is present. Added regression test in `test_odm.py`. *(Note: `outputs/pointcloud.las` remains UTM by design for GIS tools, matching the native pipeline contract.)*
 
-### H3. `validate` stage produces empty/incorrect metrics for ODM jobs
-- **Where:** [validate.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/stages/validate.py#L22), [validate.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/stages/validate.py#L69-L119)
-- **Cause:** `validate.py` only reads `georef`, `sfm`, `dense`, `mesh`, and `export` stage outputs — none of which exist in `ODM_STAGES` (`ingest`, `keyframes`, `odm`, `normalize`, `validate`).
-- **Impact:** For ODM jobs:
-  - `accuracy` is always `"n/a — no GPS telemetry"` even when GPS was used.
-  - `coverage_pct`, `dense_points`, `points_per_m2`, `mesh_surface_area_m2`, and `registered_pct` are always `None`.
-  - `_FRAME_DEPENDENT` omits `"odm"` and `"normalize"`, skewing the 10-minute runtime projection.
-  - Additionally, `_coverage_pct` checks `(arr.ravel() != nodata)` (line 60), which breaks when `nodata` is `None` or `NaN`.
-- **Fix:** Read `st.get("normalize")` when `engine == "odm"`, include `"odm"`/`"normalize"` in `_FRAME_DEPENDENT`, handle `nodata is None` / `np.isnan(nodata)` properly, and avoid logging `holdout_h or 0.0` as `0.00m` when unavailable (line 133).
+### H3. [FIXED] `validate` stage produces empty/incorrect metrics for ODM jobs
+- **Where:** [validate.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/stages/validate.py#L22), [validate.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/stages/validate.py#L60-L150)
+- **Fix applied:** Added `"odm"` and `"normalize"` to `_FRAME_DEPENDENT`, handled `nodata is None` and `NaN` in `_coverage_pct()`, read `st.get("normalize")` for ODM `accuracy`/`completeness`/`coverage` (falling back to `outputs/pointcloud.ply` when `dense/fused.ply` is absent), and logged `n/a` when `holdout_h` / `registered_pct` / `coverage` are missing. Added regression tests in `test_validate.py`.
 
 ### H4. Viewer fabricates fake sine-wave confidence values when `conf` is missing
 - **Where:** [PointCloud.tsx](file:///c:/Users/WIN11/LogosCarto/frontend/src/components/viewer/PointCloud.tsx#L56)
