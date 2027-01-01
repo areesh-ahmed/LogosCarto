@@ -79,11 +79,9 @@ A static audit of the LogosCarto repository covering bugs, security gaps, geospa
 - **Where:** [georef.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/stages/georef.py#L50-L56), [pipeline.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/pipeline.py#L86-L108), [jobs.py](file:///c:/Users/WIN11/LogosCarto/backend/api/jobs.py#L64-L85)
 - **Fix applied:** Added recursive `_sanitize_json()` helpers and `allow_nan=False` to `pipeline.py` (metrics, status, and stage markers) and `jobs.py` (`write_status`), plus `_finite_round()` for `holdout_rmse_*` and `holdout_folds_*` in `georef.py`. Added regression test in `test_pipeline.py`.
 
-### H8. Refreshing client-side routes returns 404 when served by FastAPI
-- **Where:** [main.py](file:///c:/Users/WIN11/LogosCarto/backend/api/main.py#L274)
-- **Cause:** `app.mount("/", StaticFiles(directory=str(_DIST), html=True), name="spa")` only serves `index.html` for `/`, not React Router sub-routes like `/new` or `/jobs/<id>`.
-- **Impact:** Production single-server mode returns 404 on browser refresh or direct links to `/new` or `/jobs/<id>`.
-- **Fix:** Add a catch-all GET fallback (after `/api/*` and static assets) that returns `_DIST / "index.html"` for non-API paths.
+### H8. [FIXED] Refreshing client-side routes returns 404 when served by FastAPI
+- **Where:** [main.py](file:///c:/Users/WIN11/LogosCarto/backend/api/main.py#L377-L405)
+- **Fix applied:** Replaced the root `StaticFiles` mount with `/assets` static mounting plus `_serve_spa()` catch-all GET fallback returning `index.html` for React Router paths (e.g. `/new`, `/jobs/<id>`), keeping `/api/*` as 404 and blocking directory traversal with 403. Added regression test in `test_api.py`.
 
 ### H9. No job deletion, disk-space checks, or retention cleanup
 - **Where:** [main.py](file:///c:/Users/WIN11/LogosCarto/backend/api/main.py), [jobs.py](file:///c:/Users/WIN11/LogosCarto/backend/api/jobs.py)

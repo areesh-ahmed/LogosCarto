@@ -205,3 +205,32 @@ def test_health_exposes_max_upload_mb_and_early_413(api, monkeypatch):
         headers={"Content-Length": str(50 << 20), "Content-Type": "multipart/form-data; boundary=x"},
     ) as r:
         assert r.status_code == 413
+
+
+def test_spa_fallback_routes_and_guards(tmp_path):
+    from api.main import _serve_spa
+
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    index = dist / "index.html"
+    index.write_text("<html>SPA</html>", encoding="utf-8")
+    favicon = dist / "favicon.svg"
+    favicon.write_text("<svg/>", encoding="utf-8")
+    (tmp_path / "secret.txt").write_text("secret", encoding="utf-8")
+
+    from pathlib import Path
+
+    # Known asset returns itself
+    assert Path(_serve_spa(dist, "favicon.svg").path).resolve() == favicon.resolve()
+    # Client-side routes fall back to index.html
+    assert Path(_serve_spa(dist, "").path).resolve() == index.resolve()
+    assert Path(_serve_spa(dist, "new").path).resolve() == index.resolve()
+    assert Path(_serve_spa(dist, "jobs/abc-123").path).resolve() == index.resolve()
+    # Unknown API paths stay 404
+    with pytest.raises(HTTPException) as exc:
+        _serve_spa(dist, "api/missing")
+    assert exc.value.status_code == 404
+    # Traversal blocked
+    with pytest.raises(HTTPException) as exc:
+        _serve_spa(dist, "../secret.txt")
+    assert exc.value.status_code == 403

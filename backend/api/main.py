@@ -376,6 +376,29 @@ def cancel_job(job_id: str) -> dict:
 # --------------------------------------------------------------------------- #
 # optional: serve a built frontend from the same process (demo convenience)
 # --------------------------------------------------------------------------- #
+def _serve_spa(dist_dir: Path, full_path: str) -> FileResponse:
+    """Serve static assets from ``dist_dir`` with index.html fallback for SPA routes."""
+    if full_path == "api" or full_path.startswith("api/"):
+        raise HTTPException(404, "not found")
+    base = dist_dir.resolve()
+    if full_path:
+        candidate = (base / full_path).resolve()
+        if candidate != base and base not in candidate.parents:
+            raise HTTPException(403, "path escapes dist directory")
+        if candidate.is_file():
+            return FileResponse(candidate)
+    index = base / "index.html"
+    if index.is_file():
+        return FileResponse(index, media_type="text/html")
+    raise HTTPException(404, "not found")
+
+
 _DIST = jobs.BACKEND_DIR.parent / "frontend" / "dist"
 if _DIST.is_dir():
-    app.mount("/", StaticFiles(directory=str(_DIST), html=True), name="spa")
+    _assets = _DIST / "assets"
+    if _assets.is_dir():
+        app.mount("/assets", StaticFiles(directory=str(_assets)), name="assets")
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    def spa_fallback(full_path: str) -> FileResponse:
+        return _serve_spa(_DIST, full_path)
