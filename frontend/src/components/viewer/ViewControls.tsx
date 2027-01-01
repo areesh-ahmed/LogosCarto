@@ -6,9 +6,10 @@ interface Props {
   view: ViewState
   onChange: (patch: Partial<ViewState>) => void
   onPreset?: (preset: CameraViewPreset) => void
+  hasConfidence?: boolean
 }
 
-export function ViewControls({ view, onChange, onPreset }: Props) {
+export function ViewControls({ view, onChange, onPreset, hasConfidence = true }: Props) {
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-start gap-x-6 gap-y-3">
@@ -29,11 +30,23 @@ export function ViewControls({ view, onChange, onPreset }: Props) {
           onChange={(v) => onChange({ colorMode: v })}
           options={[
             { value: 'rgb', label: 'RGB' },
-            { value: 'conf', label: 'Confidence' },
+            {
+              value: 'conf',
+              label: 'Confidence',
+              disabled: !hasConfidence,
+              title: hasConfidence
+                ? undefined
+                : 'No confidence attribute present in this point cloud',
+            },
             { value: 'height', label: 'Height' },
           ]}
         />
       </div>
+      {!hasConfidence && (
+        <p className="text-[12px] text-[#999999]">
+          Confidence colouring unavailable: this point cloud has no per-point confidence data.
+        </p>
+      )}
 
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
         <label className="flex items-center gap-2 text-[13px] text-[#ededed]">

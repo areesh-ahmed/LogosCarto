@@ -31,6 +31,7 @@ interface Props {
   measurements: Measurement[]
   onSceneInfo: (info: SceneInfo) => void
   onReady: () => void
+  onHasConfidence?: (has: boolean) => void
 }
 
 function bboxMetrics(meta: ViewerMeta) {
@@ -157,6 +158,7 @@ function SceneCanvasComponent({
   measurements,
   onSceneInfo,
   onReady,
+  onHasConfidence,
 }: Props) {
   const { center, diag } = useMemo(() => bboxMetrics(meta), [meta])
 
@@ -228,6 +230,7 @@ function SceneCanvasComponent({
           onPick={onPick}
           onHover={onHover}
           onReady={onReady}
+          onHasConfidence={onHasConfidence}
         />
         <MeshModel
           url={meshUrl}

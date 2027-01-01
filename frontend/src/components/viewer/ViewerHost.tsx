@@ -42,6 +42,7 @@ export function ViewerHost({ job, mode, active }: Props) {
   const [items, setItems] = useState<Measurement[]>([])
   const [hover, setHover] = useState<Vec3 | null>(null)
   const [info, setInfo] = useState<SceneInfo | null>(null)
+  const [hasConfidence, setHasConfidence] = useState<boolean>(true)
 
   // ViewerHost is keyed by job id upstream, so this runs once per job.
   useEffect(() => {
@@ -67,6 +68,12 @@ export function ViewerHost({ job, mode, active }: Props) {
   const scale = useMemo(() => scaleInfoFor(job, meta), [job, meta])
 
   const onReady = useCallback(() => setReady(true), [])
+  const onHasConfidence = useCallback((has: boolean) => {
+    setHasConfidence(has)
+    if (!has) {
+      setView((v) => (v.colorMode === 'conf' ? { ...v, colorMode: 'rgb' } : v))
+    }
+  }, [])
   const onSceneInfo = useCallback((i: SceneInfo) => setInfo(i), [])
   const onHover = useCallback((p: Vec3 | null) => setHover(p), [])
   const patchView = useCallback(
@@ -157,7 +164,12 @@ export function ViewerHost({ job, mode, active }: Props) {
 
   return (
     <div className="flex flex-col gap-3">
-      <ViewControls view={view} onChange={patchView} onPreset={onPreset} />
+      <ViewControls
+        view={view}
+        onChange={patchView}
+        onPreset={onPreset}
+        hasConfidence={hasConfidence}
+      />
 
       {mode === 'measure' && (
         <MeasureToolbar
@@ -195,6 +207,7 @@ export function ViewerHost({ job, mode, active }: Props) {
                 measurements={items}
                 onSceneInfo={onSceneInfo}
                 onReady={onReady}
+                onHasConfidence={onHasConfidence}
               />
             </ErrorBoundary>
           )}

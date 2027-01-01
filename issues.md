@@ -63,11 +63,9 @@ A static audit of the LogosCarto repository covering bugs, security gaps, geospa
 - **Where:** [validate.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/stages/validate.py#L22), [validate.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/stages/validate.py#L60-L150)
 - **Fix applied:** Added `"odm"` and `"normalize"` to `_FRAME_DEPENDENT`, handled `nodata is None` and `NaN` in `_coverage_pct()`, read `st.get("normalize")` for ODM `accuracy`/`completeness`/`coverage` (falling back to `outputs/pointcloud.ply` when `dense/fused.ply` is absent), and logged `n/a` when `holdout_h` / `registered_pct` / `coverage` are missing. Added regression tests in `test_validate.py`.
 
-### H4. Viewer fabricates fake sine-wave confidence values when `conf` is missing
-- **Where:** [PointCloud.tsx](file:///c:/Users/WIN11/LogosCarto/frontend/src/components/viewer/PointCloud.tsx#L56)
-- **Cause:** `let c = confAttr ? confAttr.getX(i) : 0.5 + 0.45 * Math.sin(i * 0.37)`. `normalize.py` never writes a `conf` attribute into ODM's `web/pointcloud.ply`.
-- **Impact:** Selecting **Confidence** on any ODM job (or any cloud lacking `conf`) displays a completely fabricated rainbow pattern as if it were real reconstruction confidence.
-- **Fix:** Disable or hide the `Confidence` color mode (or render neutral gray with an explicit `"no confidence data"` label) when `geom.attributes.conf` is absent.
+### H4. [FIXED] Viewer fabricates fake sine-wave confidence values when `conf` is missing
+- **Where:** [PointCloud.tsx](file:///c:/Users/WIN11/LogosCarto/frontend/src/components/viewer/PointCloud.tsx#L53-L70), [ViewControls.tsx](file:///c:/Users/WIN11/LogosCarto/frontend/src/components/viewer/ViewControls.tsx#L30-L50)
+- **Fix applied:** Removed the fabricated `Math.sin` fallback, rendered neutral gray when `conf` is absent, propagated `hasConfidence` from `PointCloud` → `SceneCanvas` → `ViewerHost` → `ViewControls`, disabled the `Confidence` radio button with an explanatory message, and reverted to `RGB` if `conf` is unavailable.
 
 ### H5. `scaleInfoFor()` defaults `georeferenced` to `true`
 - **Where:** [scale.ts](file:///c:/Users/WIN11/LogosCarto/frontend/src/lib/scale.ts#L17)

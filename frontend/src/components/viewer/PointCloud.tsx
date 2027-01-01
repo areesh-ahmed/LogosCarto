@@ -16,6 +16,7 @@ interface Props {
   onPick: (p: Vec3) => void
   onHover: (p: Vec3 | null) => void
   onReady: () => void
+  onHasConfidence?: (has: boolean) => void
 }
 
 export function PointCloud({
@@ -27,6 +28,7 @@ export function PointCloud({
   onPick,
   onHover,
   onReady,
+  onHasConfidence,
 }: Props) {
   const geom = useLoader(PLYLoader, url, (loader) => {
     loader.setCustomPropertyNameMapping({ conf: ['conf'] })
@@ -51,14 +53,20 @@ export function PointCloud({
     }
 
     const confAttr = geom.attributes.conf as THREE.BufferAttribute | undefined
+    const hasConfidence = confAttr != null
     const conf = new Float32Array(n * 3)
     for (let i = 0; i < n; i++) {
-      let c = confAttr ? confAttr.getX(i) : 0.5 + 0.45 * Math.sin(i * 0.37)
-      if (c > 1) c /= 255
-      const [r, g, b] = turbo(c)
-      conf[i * 3] = r
-      conf[i * 3 + 1] = g
-      conf[i * 3 + 2] = b
+      if (confAttr) {
+        let c = confAttr.getX(i)
+        if (c > 1) c /= 255
+        const [r, g, b] = turbo(c)
+        conf[i * 3] = r
+        conf[i * 3 + 1] = g
+        conf[i * 3 + 2] = b
+      } else {
+        // No real confidence attribute present — render neutral gray instead of fabricating values.
+        conf[i * 3] = conf[i * 3 + 1] = conf[i * 3 + 2] = 0.65
+      }
     }
 
     let zmin = Infinity
@@ -77,8 +85,12 @@ export function PointCloud({
       height[i * 3 + 2] = b
     }
 
-    return { rgb, conf, height }
+    return { rgb, conf, height, hasConfidence }
   }, [geom])
+
+  useEffect(() => {
+    onHasConfidence?.(palettes.hasConfidence)
+  }, [onHasConfidence, palettes.hasConfidence])
 
   useLayoutEffect(() => {
     const arr =

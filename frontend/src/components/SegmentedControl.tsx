@@ -4,6 +4,8 @@ export interface SegOption<T extends string> {
   value: T
   label: string
   hint?: string
+  disabled?: boolean
+  title?: string
 }
 
 export function SegmentedControl<T extends string>({
@@ -30,13 +32,17 @@ export function SegmentedControl<T extends string>({
         {options.map((o) => (
           <label
             key={o.value}
-            className="inline-flex cursor-pointer items-center gap-1.5 text-[13px] text-[#ededed]"
+            title={o.title}
+            className={`inline-flex items-center gap-1.5 text-[13px] ${
+              o.disabled ? 'cursor-not-allowed text-[#666666]' : 'cursor-pointer text-[#ededed]'
+            }`}
           >
             <input
               type="radio"
               name={groupName}
               value={o.value}
               checked={o.value === value}
+              disabled={o.disabled}
               onChange={() => onChange(o.value)}
             />
             <span>{o.label}</span>
