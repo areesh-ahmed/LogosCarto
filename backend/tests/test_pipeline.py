@@ -83,3 +83,24 @@ def test_status_json_always_valid(tmp_path, monkeypatch):
     assert metrics["stages"]["a"]["runs"] == 1
     assert "seconds" in metrics["stages"]["a"]
     assert "total_seconds" in metrics
+
+
+def test_non_finite_metrics_serialized_as_null(tmp_path, monkeypatch):
+    def nan_stage(ctx):
+        return {
+            "holdout_rmse_h": float("nan"),
+            "inf_val": float("inf"),
+            "folds": [1.23, float("nan"), float("-inf")],
+        }
+
+    monkeypatch.setattr(pipeline, "STAGES", [("g", nan_stage)])
+    job_dir = tmp_path / "job"
+    pipeline.run_job(job_dir, JobConfig())
+
+    raw = (job_dir / "report" / "metrics.json").read_text(encoding="utf-8")
+    assert "NaN" not in raw and "Infinity" not in raw
+    parsed = json.loads(raw, parse_constant=lambda c: (_ for _ in ()).throw(ValueError(c)))
+    g = parsed["stages"]["g"]
+    assert g["holdout_rmse_h"] is None
+    assert g["inf_val"] is None
+    assert g["folds"] == [1.23, None, None]

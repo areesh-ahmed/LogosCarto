@@ -47,6 +47,13 @@ if TYPE_CHECKING:
 # --------------------------------------------------------------------------- #
 # pure helpers
 # --------------------------------------------------------------------------- #
+def _finite_round(v, nd: int = 4):
+    if v is None:
+        return None
+    f = float(v)
+    return round(f, nd) if math.isfinite(f) else None
+
+
 def collinearity_ratio(enu: np.ndarray) -> float:
     """sigma2 / sigma1 of the centred track (0 = perfectly collinear)."""
     x = np.asarray(enu, float)
@@ -355,13 +362,13 @@ def run(ctx: "StageContext") -> dict:
         "resid_h_median": round(resid_h_median, 4),
         "resid_h_p90": round(resid_h_p90, 4),
         "resid_h_max": round(resid_h_max, 4),
-        "holdout_rmse_h": round(ho["h"], 4),
-        "holdout_rmse_v": round(ho["v"], 4),
-        "holdout_rmse_h_all": round(ho["h_all"], 4),
-        "holdout_rmse_v_all": round(ho["v_all"], 4),
-        "holdout_folds_h": ho["folds_h"],
-        "holdout_folds_v": ho["folds_v"],
-        "holdout_folds_h_all": ho["folds_h_all"],
+        "holdout_rmse_h": _finite_round(ho["h"], 4),
+        "holdout_rmse_v": _finite_round(ho["v"], 4),
+        "holdout_rmse_h_all": _finite_round(ho["h_all"], 4),
+        "holdout_rmse_v_all": _finite_round(ho["v_all"], 4),
+        "holdout_folds_h": [_finite_round(x, 4) for x in ho["folds_h"]],
+        "holdout_folds_v": [_finite_round(x, 4) for x in ho["folds_v"]],
+        "holdout_folds_h_all": [_finite_round(x, 4) for x in ho["folds_h_all"]],
         "scale_drift_pct": round(drift, 3),
         "up_agreement": (round(up_agreement, 4) if up_agreement is not None else None),
         "track_length_m": round(track_len, 3),
@@ -374,7 +381,7 @@ def run(ctx: "StageContext") -> dict:
                  ho["h"], ho["h_all"], ho["folds_h"], drift, scale_source, level_angle_deg)
     if georeferenced and n_inl < 0.7 * len(pairs):
         ctx.warn(f"only {n_inl}/{len(pairs)} GPS pairs are inliers (<70%)")
-    if georeferenced and np.isfinite(hold_h) and hold_h > 5.0:
+    if georeferenced and hold_h is not None and np.isfinite(hold_h) and hold_h > 5.0:
         ctx.warn(f"hold-out horizontal RMSE {hold_h:.1f} m (>5 m)")
     if georeferenced and drift > 5.0:
         ctx.warn(f"scale drift {drift:.1f}% between first and second half (>5%)")

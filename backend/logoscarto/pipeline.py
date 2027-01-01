@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import sys
 import time
@@ -83,11 +84,30 @@ def _job_created_at(paths: "JobPaths") -> str:
     return _now_iso()
 
 
+def _sanitize_json(obj):
+    """Recursively replace non-finite floats (NaN, Inf, -Inf) with None for RFC 8259 JSON."""
+    if isinstance(obj, float):
+        return obj if math.isfinite(obj) else None
+    if isinstance(obj, dict):
+        return {k: _sanitize_json(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_sanitize_json(v) for v in obj]
+    if hasattr(obj, "item") and callable(obj.item):
+        try:
+            return _sanitize_json(obj.item())
+        except (ValueError, TypeError):
+            pass
+    return obj
+
+
 def _atomic_write_json(path: Path, payload) -> None:
     """Write JSON via a temp file + os.replace, retrying the replace on Windows
     where a virus scanner or indexer can briefly lock the destination."""
     tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    tmp.write_text(
+        json.dumps(_sanitize_json(payload), indent=2, allow_nan=False),
+        encoding="utf-8",
+    )
     for attempt in range(10):
         try:
             os.replace(tmp, path)
@@ -307,8 +327,15 @@ def run_job(job_dir, cfg: JobConfig) -> dict:
             metrics = fn(ctx) or {}
             seconds = round(time.time() - t0, 3)
             marker.write_text(
-                json.dumps({"metrics": metrics, "seconds": seconds,
-                            "finished_at": _now_iso()}, indent=2),
+                json.dumps(
+                    _sanitize_json({
+                        "metrics": metrics,
+                        "seconds": seconds,
+                        "finished_at": _now_iso(),
+                    }),
+                    indent=2,
+                    allow_nan=False,
+                ),
                 encoding="utf-8",
             )
             done += 1

@@ -75,11 +75,9 @@ A static audit of the LogosCarto repository covering bugs, security gaps, geospa
 - **Where:** [main.py](file:///c:/Users/WIN11/LogosCarto/backend/api/main.py#L106-L119), [main.py](file:///c:/Users/WIN11/LogosCarto/backend/api/main.py#L221), [NewJob.tsx](file:///c:/Users/WIN11/LogosCarto/frontend/src/pages/NewJob.tsx#L27-L102)
 - **Fix applied:** Exposed `max_upload_mb` from `/api/health`, added an early `Content-Length` check in `_security_middleware` returning HTTP `413` before spooling oversized multipart uploads (with 16 MiB multipart framing allowance), and updated `NewJob.tsx` to read `max_upload_mb` from `/api/health` (defaulting to `2048` MB instead of `20` GB). Added regression test in `test_api.py`.
 
-### H7. Non-standard JSON `NaN` can break browser `response.json()`
-- **Where:** [georef.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/stages/georef.py#L176-L185), [georef.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/stages/georef.py#L358-L363), [pipeline.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/pipeline.py#L90)
-- **Cause:** `holdout_rmse()` returns `float("nan")` when folds have fewer than 3 training inliers, and `json.dumps(...)` defaults to `allow_nan=True`.
-- **Impact:** `metrics.json` can contain literal `NaN`, which is invalid RFC 8259 JSON and causes `fetch().json()` in the frontend to throw a syntax error on `/api/jobs/{id}`.
-- **Fix:** Convert non-finite floats (`NaN`/`Inf`) to `None` before serializing, and pass `allow_nan=False` to catch regressions.
+### H7. [FIXED] Non-standard JSON `NaN` can break browser `response.json()`
+- **Where:** [georef.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/stages/georef.py#L50-L56), [pipeline.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/pipeline.py#L86-L108), [jobs.py](file:///c:/Users/WIN11/LogosCarto/backend/api/jobs.py#L64-L85)
+- **Fix applied:** Added recursive `_sanitize_json()` helpers and `allow_nan=False` to `pipeline.py` (metrics, status, and stage markers) and `jobs.py` (`write_status`), plus `_finite_round()` for `holdout_rmse_*` and `holdout_folds_*` in `georef.py`. Added regression test in `test_pipeline.py`.
 
 ### H8. Refreshing client-side routes returns 404 when served by FastAPI
 - **Where:** [main.py](file:///c:/Users/WIN11/LogosCarto/backend/api/main.py#L274)

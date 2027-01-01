@@ -9,6 +9,7 @@ Job state lives entirely on the filesystem (``jobs/<id>/status.json``).
 from __future__ import annotations
 
 import json
+import math
 import os
 import queue
 import secrets
@@ -61,13 +62,26 @@ def _read_status(job_dir: Path) -> dict:
     return {}
 
 
+def _sanitize_json(obj):
+    if isinstance(obj, float):
+        return obj if math.isfinite(obj) else None
+    if isinstance(obj, dict):
+        return {k: _sanitize_json(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_sanitize_json(v) for v in obj]
+    return obj
+
+
 def write_status(job_dir: Path, patch: dict) -> dict:
     """Atomic merge-write of ``status.json`` (temp file + os.replace)."""
     cur = _read_status(job_dir)
     cur.update(patch)
     cur["updated_at"] = _now_iso()
     tmp = job_dir / "status.json.tmp"
-    tmp.write_text(json.dumps(cur, indent=2), encoding="utf-8")
+    tmp.write_text(
+        json.dumps(_sanitize_json(cur), indent=2, allow_nan=False),
+        encoding="utf-8",
+    )
     os.replace(tmp, job_dir / "status.json")
     return cur
 
