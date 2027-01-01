@@ -743,3 +743,64 @@ def test_odm_normalize_multipass_downsample(tmp_path, monkeypatch):
     assert len(web_cloud["x"]) <= 10
 
 
+def test_odm_normalize_mesh_aligns_with_enu_pointcloud(tmp_path):
+    """H2: odm_textured_model_geo.obj + offset transforms into the same ENU frame as pointcloud.ply."""
+    laspy = pytest.importorskip("laspy")
+    trimesh = pytest.importorskip("trimesh")
+    from pyproj import Transformer
+    from logoscarto.engines.normalize import normalize_stage_run
+    from logoscarto.util import geo
+
+    paths = JobPaths.for_job(tmp_path / "job").ensure()
+    odm_dir = paths.root / "odm"
+    odm_geo = odm_dir / "odm_georeferencing"
+    odm_tex = odm_dir / "odm_texturing"
+    odm_geo.mkdir(parents=True)
+    odm_tex.mkdir(parents=True)
+
+    lat0, lon0, alt0 = 18.5204, 73.8567, 560.0
+    epsg = geo.utm_epsg(lat0, lon0)
+    tr = Transformer.from_crs(4326, epsg, always_xy=True)
+    cx, cy = tr.transform(lon0, lat0)
+    ox, oy = round(cx), round(cy)
+
+    with open(paths.frames_csv, "w", newline="", encoding="utf-8") as fh:
+        fh.write(f"name,t,lat,lon,alt,sharpness\nf_000000.jpg,0.0,{lat0},{lon0},{alt0},100\n")
+
+    (odm_geo / "odm_georeferencing_model_geo.txt").write_text(
+        f"WGS84 UTM 43N\n{ox} {oy}\n", encoding="utf-8"
+    )
+
+    # Shifted OBJ mesh centered at (0, 0, alt0) relative to (ox, oy)
+    box = trimesh.creation.box(extents=(10, 10, 4))
+    box.apply_translation([0.0, 0.0, alt0])
+    box.export(str(odm_tex / "odm_textured_model_geo.obj"))
+
+    # LAS point cloud in absolute UTM around (ox, oy, alt0)
+    hdr = laspy.LasHeader(point_format=3, version="1.4")
+    hdr.scales = [0.001, 0.001, 0.001]
+    las = laspy.LasData(hdr)
+    las.x = np.array([ox - 5.0, ox + 5.0])
+    las.y = np.array([oy - 5.0, oy + 5.0])
+    las.z = np.array([alt0 - 2.0, alt0 + 2.0])
+    las.write(str(odm_geo / "odm_georeferenced_model.las"))
+
+    ctx = StageContext(
+        job_id="test-enu-align",
+        paths=paths,
+        cfg=JobConfig(engine="odm"),
+        preset=JobConfig().resolved_preset,
+        log=MagicMock(),
+        warnings=[],
+        persist_status=lambda: None,
+    )
+    normalize_stage_run(ctx)
+
+    cloud = read_ply(paths.outputs / "pointcloud.ply")
+    mesh_ply = trimesh.load(str(paths.outputs_web / "mesh.ply"), file_type="ply")
+    cloud_center = np.array([cloud["x"].mean(), cloud["y"].mean(), cloud["z"].mean()])
+    mesh_center = np.asarray(mesh_ply.vertices, float).mean(axis=0)
+    assert np.linalg.norm(mesh_center - cloud_center) < 1e-2
+    assert np.linalg.norm(mesh_center) < 5.0
+
+

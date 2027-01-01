@@ -74,6 +74,61 @@ def establish_origin(ctx: StageContext) -> Optional[dict]:
     return origin
 
 
+def _resolve_odm_epsg(odm_dir: Path, origin: dict) -> int:
+    """Resolve UTM EPSG from ODM LAS header, falling back to origin['utm_epsg']."""
+    epsg = int(origin.get("utm_epsg", 32643))
+    odm_geo = odm_dir / "odm_georeferencing"
+    las_path = next(
+        (p for p in (
+            odm_geo / "odm_georeferenced_model.las",
+            odm_geo / "odm_georeferenced_model.laz",
+        ) if p.exists()),
+        None,
+    )
+    if las_path is not None:
+        try:
+            import laspy
+
+            las = laspy.read(str(las_path))
+            crs = las.header.parse_crs()
+            if crs is not None and crs.to_epsg():
+                epsg = int(crs.to_epsg())
+        except Exception:
+            pass
+    return epsg
+
+
+def _parse_odm_geo_offset(odm_dir: Path) -> tuple[float, float]:
+    """Read (offset_x, offset_y) from odm_georeferencing_model_geo.txt if present."""
+    geo_txt = odm_dir / "odm_georeferencing" / "odm_georeferencing_model_geo.txt"
+    if not geo_txt.exists():
+        return 0.0, 0.0
+    try:
+        lines = [ln.strip() for ln in geo_txt.read_text(encoding="utf-8").splitlines() if ln.strip()]
+        if len(lines) >= 2:
+            parts = lines[1].split()
+            if len(parts) >= 2:
+                ox, oy = float(parts[0]), float(parts[1])
+                if np.isfinite(ox) and np.isfinite(oy):
+                    return ox, oy
+    except Exception:
+        pass
+    return 0.0, 0.0
+
+
+def _utm_to_enu_xyz(xyz: np.ndarray, epsg: int, origin: dict) -> np.ndarray:
+    """Transform (N, 3) UTM XYZ array into local ENU metres about origin."""
+    tr = Transformer.from_crs(epsg, 4326, always_xy=True)
+    lons, lats = tr.transform(xyz[:, 0], xyz[:, 1])
+    E, N, U = geo.wgs84_to_enu(lats, lons, xyz[:, 2], origin)
+    return np.column_stack([E, N, U])
+
+
+def _glb_axes(v_enu: np.ndarray) -> np.ndarray:
+    """ENU (x=E,y=N,z=U) -> glTF right-handed +Y up: x=E, y=U, z=-N."""
+    return np.column_stack([v_enu[:, 0], v_enu[:, 2], -v_enu[:, 1]])
+
+
 def normalize_pointcloud(odm_dir: Path, paths, origin: Optional[dict], log) -> tuple[Optional[int], Optional[list], float]:
     """Convert ODM point cloud -> outputs/pointcloud.ply, pointcloud.las, and web assets.
 
@@ -207,19 +262,38 @@ def normalize_pointcloud(odm_dir: Path, paths, origin: Optional[dict], log) -> t
         return None, None, 0.05
 
 
-def normalize_mesh(odm_dir: Path, paths, log) -> tuple[Optional[int], Optional[int], Optional[list]]:
+def normalize_mesh(
+    odm_dir: Path,
+    paths,
+    log,
+    origin: Optional[dict] = None,
+    las_epsg: Optional[int] = None,
+) -> tuple[Optional[int], Optional[int], Optional[list]]:
     """Convert ODM textured OBJ -> outputs/mesh.obj, model.glb, and web/mesh.ply.
 
+    When ``origin`` is provided (georeferenced run), prefers
+    ``odm_textured_model_geo.obj``, applies any offset in
+    ``odm_georeferencing_model_geo.txt``, and transforms vertices into the exact
+    same local ENU frame as ``outputs/pointcloud.ply``.
     Supports both trimesh.Trimesh and multi-material trimesh.Scene outputs.
-    Strictly verifies geometry count, vertex count, face count, finite coordinates,
-    and non-zero triangles before export.
     Returns (triangles_count, vertices_count, bbox).
     """
     odm_texturing = odm_dir / "odm_texturing"
-    candidates = [
-        odm_texturing / "odm_textured_model.obj",
-        odm_texturing / "odm_textured_model_geo.obj",
-    ]
+    has_gps = (
+        origin is not None
+        and origin.get("lat") is not None
+        and origin.get("lon") is not None
+    )
+    if has_gps:
+        candidates = [
+            odm_texturing / "odm_textured_model_geo.obj",
+            odm_texturing / "odm_textured_model.obj",
+        ]
+    else:
+        candidates = [
+            odm_texturing / "odm_textured_model.obj",
+            odm_texturing / "odm_textured_model_geo.obj",
+        ]
     obj_path = next((p for p in candidates if p.exists()), None)
     if not obj_path:
         log.warning("normalize: no OBJ mesh found in %s", odm_texturing)
@@ -267,12 +341,35 @@ def normalize_mesh(odm_dir: Path, paths, log) -> tuple[Optional[int], Optional[i
         if not np.all(np.isfinite(geom.vertices)):
             raise ValueError("converted mesh contains non-finite vertex coordinates")
 
+        transformed_to_enu = False
+        if has_gps:
+            assert origin is not None
+            epsg = int(las_epsg) if las_epsg is not None else _resolve_odm_epsg(odm_dir, origin)
+            verts = np.asarray(geom.vertices, dtype=float).copy()
+            if obj_path.name == "odm_textured_model_geo.obj":
+                off_x, off_y = _parse_odm_geo_offset(odm_dir)
+                mean_xy_norm = float(np.hypot(np.mean(verts[:, 0]), np.mean(verts[:, 1])))
+                if (off_x != 0.0 or off_y != 0.0) and mean_xy_norm < 50_000.0:
+                    verts[:, 0] += off_x
+                    verts[:, 1] += off_y
+                geom.vertices = _utm_to_enu_xyz(verts, epsg, origin)
+                transformed_to_enu = True
+            elif float(max(abs(np.mean(verts[:, 0])), abs(np.mean(verts[:, 1])))) > 50_000.0:
+                geom.vertices = _utm_to_enu_xyz(verts, epsg, origin)
+                transformed_to_enu = True
+            else:
+                log.warning(
+                    "normalize: odm_textured_model_geo.obj missing; mesh remains in ODM local coordinates and may not align with ENU point cloud"
+                )
+            if not np.all(np.isfinite(geom.vertices)):
+                raise ValueError("ENU-transformed mesh contains non-finite vertex coordinates")
+
         tri_count = int(n_faces)
         vert_count = int(n_verts)
         bounds = geom.bounds.round(3).tolist()
 
-        log.info("Verified mesh: %d geometries, %d vertices, %d triangles",
-                 geom_count, vert_count, tri_count)
+        log.info("Verified mesh: %d geometries, %d vertices, %d triangles (enu=%s)",
+                 geom_count, vert_count, tri_count, transformed_to_enu)
 
         # Bake material textures to vertex colors so PLY viewer has colors
         try:
@@ -294,7 +391,16 @@ def normalize_mesh(odm_dir: Path, paths, log) -> tuple[Optional[int], Optional[i
 
         # Also export model.glb for downstream 3D/glTF tools
         try:
-            glb_bytes = mesh.export(file_type="glb")
+            if transformed_to_enu:
+                glb_mesh = trimesh.Trimesh(
+                    vertices=_glb_axes(np.asarray(geom.vertices, dtype=float)),
+                    faces=np.asarray(geom.faces),
+                    visual=geom.visual,
+                    process=False,
+                )
+                glb_bytes = glb_mesh.export(file_type="glb")
+            else:
+                glb_bytes = mesh.export(file_type="glb")
             (paths.outputs / "model.glb").write_bytes(glb_bytes)
             (paths.outputs_web / "model.glb").write_bytes(glb_bytes)
         except Exception as exc:
@@ -396,8 +502,11 @@ def normalize_stage_run(ctx: StageContext) -> dict:
     else:
         ctx.log.info("No GPS telemetry present: maintaining unscaled local Cartesian coordinates")
 
+    las_epsg = _resolve_odm_epsg(odm_dir, origin) if is_georef else None
     points_cnt, bbox, med_sp = normalize_pointcloud(odm_dir, paths, origin, ctx.log)
-    tris_cnt, verts_cnt, mesh_bounds = normalize_mesh(odm_dir, paths, ctx.log)
+    tris_cnt, verts_cnt, mesh_bounds = normalize_mesh(
+        odm_dir, paths, ctx.log, origin=origin, las_epsg=las_epsg
+    )
     has_dsm, has_ortho = normalize_rasters(odm_dir, paths, ctx.log)
     cams_enu = normalize_trajectory(paths, origin)
 

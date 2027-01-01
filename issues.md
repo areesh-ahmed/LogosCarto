@@ -55,14 +55,9 @@ A static audit of the LogosCarto repository covering bugs, security gaps, geospa
 - **Where:** [config.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/config.py#L97), [keyframes.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/stages/keyframes.py#L712)
 - **Fix applied:** Changed `KeyframeCfg.max_keyframes` default from `250` to `Optional[int] = None` and used `ctx.preset.max_keyframes` when unset (`fast=150`, `balanced=300`, `accurate=600`), while keeping explicit overrides. Added regression test in `test_keyframes.py`.
 
-### H2. ODM coordinate-frame mismatch between point cloud, mesh, and LAS
-- **Where:** [normalize.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/engines/normalize.py#L118-L168), [normalize.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/engines/normalize.py#L219-L290)
-- **Cause:**
-  - When GPS is present, `outputs/pointcloud.ply` is converted to **local ENU**.
-  - `outputs/pointcloud.las` is copied verbatim in **UTM**.
-  - `normalize_mesh()` checks `odm_textured_model.obj` before `odm_textured_model_geo.obj` and **never transforms mesh vertices into local ENU** (nor applies ODM's `odm_georeferencing_model_geo.txt` offset).
-- **Impact:** In the 3D viewer, `web/mesh.ply` and `web/pointcloud.ply` can be offset, rotated, or completely disjoint for georeferenced ODM jobs. Measurements and bounding boxes become inconsistent.
-- **Fix:** Transform ODM mesh vertices into the exact same ENU frame as `pointcloud.ply` (using the same CRS/origin and geo offset metadata) and export `outputs/mesh.obj`/`model.glb` consistently.
+### H2. [FIXED] ODM coordinate-frame mismatch between point cloud, mesh, and LAS
+- **Where:** [normalize.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/engines/normalize.py#L77-L132), [normalize.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/engines/normalize.py#L254-L360)
+- **Fix applied:** Added shared `_resolve_odm_epsg()`, `_parse_odm_geo_offset()`, `_utm_to_enu_xyz()`, and `_glb_axes()`. When georeferenced, `normalize_mesh()` now prefers `odm_textured_model_geo.obj`, applies any `(offset_x, offset_y)` from `odm_georeferencing_model_geo.txt`, transforms vertices into the same local ENU frame as `pointcloud.ply` (and exports `model.glb` in glTF `+Y`-up axes), and logs a warning if only a local `odm_textured_model.obj` is present. Added regression test in `test_odm.py`. *(Note: `outputs/pointcloud.las` remains UTM by design for GIS tools, matching the native pipeline contract.)*
 
 ### H3. `validate` stage produces empty/incorrect metrics for ODM jobs
 - **Where:** [validate.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/stages/validate.py#L22), [validate.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/stages/validate.py#L69-L119)
