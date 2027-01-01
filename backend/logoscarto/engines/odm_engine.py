@@ -109,6 +109,8 @@ class OdmEngine(ReconstructionEngine):
         paths = ctx.paths
         odm_dir = paths.root / "odm"
         odm_images = odm_dir / "images"
+        if odm_images.exists():
+            shutil.rmtree(odm_images)
         odm_images.mkdir(parents=True, exist_ok=True)
 
         frames_csv = paths.frames_csv
@@ -154,6 +156,8 @@ class OdmEngine(ReconstructionEngine):
         if len(geo_lines) > 1:
             (odm_dir / "geo.txt").write_text("\n".join(geo_lines) + "\n", encoding="utf-8")
             ctx.log.info("Wrote %d georeferenced frames to odm/geo.txt", len(geo_lines) - 1)
+        else:
+            (odm_dir / "geo.txt").unlink(missing_ok=True)
 
         return odm_dir, count
 

@@ -6,6 +6,7 @@ import json
 import logging
 import math
 import os
+import shutil
 import sys
 import time
 import traceback
@@ -264,6 +265,47 @@ def _rebuild_metrics(paths: JobPaths, names: list[str]) -> None:
     _atomic_write_json(paths.metrics_json, {"stages": stages, "total_seconds": round(total, 3)})
 
 
+def _clear_dir(d: Path) -> None:
+    if d.exists():
+        shutil.rmtree(d)
+    d.mkdir(parents=True, exist_ok=True)
+
+
+def _clean_stale_outputs(paths: "JobPaths", stages_to_clear: list[str], cfg: JobConfig) -> None:
+    """Remove stale stage-owned outputs when force_from invalidates prior stages."""
+    for name in stages_to_clear:
+        if name == "keyframes":
+            _clear_dir(paths.frames)
+        elif name == "masking":
+            _clear_dir(paths.masks)
+        elif name == "sfm":
+            _clear_dir(paths.sfm)
+            paths.sfm_sparse.mkdir(parents=True, exist_ok=True)
+        elif name == "georef":
+            _clear_dir(paths.georef)
+        elif name == "dense":
+            _clear_dir(paths.dense)
+        elif name == "mesh":
+            _clear_dir(paths.mesh)
+        elif name == "export":
+            _clear_dir(paths.outputs)
+            paths.outputs_web.mkdir(parents=True, exist_ok=True)
+        elif name == "normalize":
+            _clear_dir(paths.outputs)
+            paths.outputs_web.mkdir(parents=True, exist_ok=True)
+            paths.georef_origin.unlink(missing_ok=True)
+        elif name == "odm":
+            rerun_from = getattr(getattr(cfg, "resolved_odm", None), "rerun_from", None)
+            if rerun_from == "odm_meshing":
+                _clear_dir(paths.odm_images)
+                (paths.odm / "geo.txt").unlink(missing_ok=True)
+            else:
+                _clear_dir(paths.odm)
+                paths.odm_images.mkdir(parents=True, exist_ok=True)
+        elif name == "validate":
+            paths.summary_md.unlink(missing_ok=True)
+
+
 def run_job(job_dir, cfg: JobConfig) -> dict:
     """Run every registered stage in order, with caching and status updates."""
 
@@ -299,8 +341,10 @@ def run_job(job_dir, cfg: JobConfig) -> dict:
             raise ValueError(
                 f"force_from={cfg.force_from!r} is not a known stage: {names}"
             )
-        for n in names[names.index(cfg.force_from):]:
+        to_clear = names[names.index(cfg.force_from):]
+        for n in to_clear:
             _marker_path(paths, n).unlink(missing_ok=True)
+        _clean_stale_outputs(paths, to_clear, cfg)
 
     state["state"] = "running"
     write_status()

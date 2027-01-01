@@ -104,3 +104,34 @@ def test_non_finite_metrics_serialized_as_null(tmp_path, monkeypatch):
     assert g["holdout_rmse_h"] is None
     assert g["inf_val"] is None
     assert g["folds"] == [1.23, None, None]
+
+
+def test_force_from_cleans_stale_outputs_and_preserves_opensfm_on_remesh(tmp_path, monkeypatch):
+    from logoscarto.config import OdmCfg
+    from logoscarto.pipeline import JobPaths
+
+    paths = JobPaths.for_job(tmp_path / "job").ensure()
+    (paths.outputs / "stale.tif").write_bytes(b"old")
+    (paths.odm / "geo.txt").write_text("EPSG:4326\n", encoding="utf-8")
+    (paths.odm_images / "old.jpg").write_bytes(b"old")
+    opensfm_marker = paths.odm / "opensfm" / "reconstruction.json"
+    opensfm_marker.parent.mkdir(parents=True, exist_ok=True)
+    opensfm_marker.write_text("{}", encoding="utf-8")
+
+    monkeypatch.setattr(pipeline, "ODM_STAGES", [
+        ("odm", lambda ctx: {}),
+        ("normalize", lambda ctx: {}),
+    ])
+    # Remeshing preserves odm/opensfm while clearing stale geo.txt, images, and outputs
+    pipeline.run_job(
+        paths.root,
+        JobConfig(engine="odm", force_from="odm", odm=OdmCfg(rerun_from="odm_meshing")),
+    )
+    assert opensfm_marker.exists()
+    assert not (paths.odm / "geo.txt").exists()
+    assert not (paths.odm_images / "old.jpg").exists()
+    assert not (paths.outputs / "stale.tif").exists()
+
+    # Full ODM rerun without rerun_from clears odm/opensfm too
+    pipeline.run_job(paths.root, JobConfig(engine="odm", force_from="odm"))
+    assert not opensfm_marker.exists()

@@ -87,17 +87,9 @@ A static audit of the LogosCarto repository covering bugs, security gaps, geospa
 - **Where:** [config.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/config.py#L24), [jobs.py](file:///c:/Users/WIN11/LogosCarto/backend/api/jobs.py#L40-L57), [jobs.py](file:///c:/Users/WIN11/LogosCarto/backend/api/jobs.py#L248-L263), [main.py](file:///c:/Users/WIN11/LogosCarto/backend/api/main.py#L240-L246), [main.py](file:///c:/Users/WIN11/LogosCarto/backend/api/main.py#L376-L386), [JobDetail.tsx](file:///c:/Users/WIN11/LogosCarto/frontend/src/pages/JobDetail.tsx#L78-L108)
 - **Fix applied:** Added `LOGOSCARTO_MIN_FREE_DISK_MB` (default `2048`), pre-flight `check_disk_space()` returning HTTP `507` on `POST /api/jobs`, `DELETE /api/jobs/{job_id}` (returns `409` if actively running, removes workspace otherwise), and a `Delete` button in `JobDetail.tsx` with `client.ts`/`mock.ts` support. Added regression tests in `test_api.py`. *(Automated retention pruning can be added later if needed.)*
 
-### H10. Stale artifacts survive across reruns and `--force-from`
-- **Where:**
-  - [pipeline.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/pipeline.py#L277-L283)
-  - [odm_engine.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/engines/odm_engine.py#L152), [odm_engine.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/engines/odm_engine.py#L209-L210)
-  - [ingest.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/stages/ingest.py#L51-L55)
-- **Cause:**
-  - `force_from` deletes `.stages/*.json` markers but does **not** clear stale outputs in `outputs/`, `georef/`, or `odm/geo.txt`.
-  - If a rerun switches from GPS to no-GPS, old `odm/geo.txt`, `dsm.tif`, `color.tif`, and `trajectory.geojson` remain and are still served or passed via `--geo`.
-  - `_ingest_media()` reuses an existing `input/video.*` even if `video_path` changed.
-- **Impact:** Mixed/stale deliverables from a previous run can be served alongside new metrics.
-- **Fix:** Remove obsolete stage outputs when forcing a rerun (preserving `odm/opensfm` explicitly when `rerun_from == "odm_meshing"`), and remove `odm/geo.txt` when the current run has no GPS.
+### H10. [FIXED] Stale artifacts survive across reruns and `--force-from`
+- **Where:** [pipeline.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/pipeline.py#L279-L331), [odm_engine.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/engines/odm_engine.py#L106-L160), [ingest.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/stages/ingest.py#L51-L108)
+- **Fix applied:** Added `_clean_stale_outputs()` on `force_from` (preserving `odm/opensfm/` when `rerun_from == "odm_meshing"`), removed stale `odm/geo.txt` and `odm/images/` in `OdmEngine.prepare_workspace()` when re-running without GPS, refreshed `input/video.*` on size/mtime change, and removed stale `telemetry_norm.csv` / `telemetry.*` when telemetry is omitted. Added regression test in `test_pipeline.py`.
 
 ### H11. Relative `jobs_dir`, `models_dir`, and `.env` resolve against CWD
 - **Where:**

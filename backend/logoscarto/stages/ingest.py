@@ -50,7 +50,11 @@ def _ingest_media(src: Path, input_dir: Path, stem: str) -> Path:
     dst = (input_dir / f"{stem}{src.suffix.lower()}").resolve()
     if src.parent == input_dir.resolve() or src == dst:
         return src
-    if not dst.exists():
+    stale = True
+    if dst.exists():
+        ss, ds = src.stat(), dst.stat()
+        stale = (ss.st_size != ds.st_size) or (int(ss.st_mtime) != int(ds.st_mtime))
+    if stale:
         shutil.copy2(src, dst)
     return dst
 
@@ -95,6 +99,9 @@ def run(ctx: "StageContext") -> dict:
         if coverage < 0.9:
             ctx.warn(f"telemetry covers only {coverage:.0%} of the video span")
     else:
+        (paths.input / "telemetry_norm.csv").unlink(missing_ok=True)
+        for old_tel in paths.input.glob("telemetry.*"):
+            old_tel.unlink(missing_ok=True)
         ctx.warn("no telemetry: model will be unscaled")
         metrics["telemetry"] = None
 
