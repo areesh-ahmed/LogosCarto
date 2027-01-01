@@ -67,11 +67,9 @@ A static audit of the LogosCarto repository covering bugs, security gaps, geospa
 - **Where:** [PointCloud.tsx](file:///c:/Users/WIN11/LogosCarto/frontend/src/components/viewer/PointCloud.tsx#L53-L70), [ViewControls.tsx](file:///c:/Users/WIN11/LogosCarto/frontend/src/components/viewer/ViewControls.tsx#L30-L50)
 - **Fix applied:** Removed the fabricated `Math.sin` fallback, rendered neutral gray when `conf` is absent, propagated `hasConfidence` from `PointCloud` → `SceneCanvas` → `ViewerHost` → `ViewControls`, disabled the `Confidence` radio button with an explanatory message, and reverted to `RGB` if `conf` is unavailable.
 
-### H5. `scaleInfoFor()` defaults `georeferenced` to `true`
-- **Where:** [scale.ts](file:///c:/Users/WIN11/LogosCarto/frontend/src/lib/scale.ts#L17)
-- **Cause:** `const georeferenced = meta?.georeferenced ?? georefStage?.georeferenced ?? true`.
-- **Impact:** Whenever `meta` isn't loaded yet and there is no `georef` stage metric (e.g., all **ODM** jobs before opening the 3D viewer, or running/failed jobs), the UI assumes `georeferenced: true`, labels unscaled outputs as `"m"`, and leaves the **Map** tab enabled.
-- **Fix:** Default to `false` (or an explicit `'unknown'` state) until confirmed by `meta.georeferenced`, `metrics.stages.georef.georeferenced`, or `metrics.stages.normalize.georeferenced`.
+### H5. [FIXED] `scaleInfoFor()` defaults `georeferenced` to `true`
+- **Where:** [scale.ts](file:///c:/Users/WIN11/LogosCarto/frontend/src/lib/scale.ts#L15-L27), [JobDetail.tsx](file:///c:/Users/WIN11/LogosCarto/frontend/src/pages/JobDetail.tsx#L56-L61)
+- **Fix applied:** Checked `meta?.georeferenced`, `metrics.stages.georef.georeferenced`, and `metrics.stages.normalize.georeferenced`, defaulting to `false` (`rel. units`) until explicitly confirmed, and updated `JobDetail.tsx` to check both `georef` and `normalize` before showing the unscaled warning banner.
 
 ### H6. Frontend upload limit (20 GB) contradicts backend limit (2 GB)
 - **Where:**

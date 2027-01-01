@@ -55,7 +55,10 @@ export function JobDetail() {
     ? elapsedSeconds(job.created_at)
     : elapsedSeconds(job.created_at, job.updated_at)
   const scale = scaleInfoFor(job)
-  const unscaled = job.metrics?.stages?.georef !== undefined && !scale.georeferenced
+  const hasScaleStage =
+    job.metrics?.stages?.georef !== undefined ||
+    job.metrics?.stages?.normalize !== undefined
+  const unscaled = hasScaleStage && !scale.georeferenced
 
   return (
     <div className="space-y-5">
