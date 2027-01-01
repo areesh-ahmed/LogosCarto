@@ -11,7 +11,7 @@ A static audit of the LogosCarto repository covering bugs, security gaps, geospa
 | Severity | Count | Highlights |
 | :--- | :---: | :--- |
 | **Critical** | 5 (5 fixed) | C1–C5 fixed (downsampling crash, `cancel()` without Docker, `..` path check, unvalidated `rerun_from`, optional API key auth & rate limiting) |
-| **High** | 11 | Keyframe preset cap bug (stuck at 250), ODM coordinate misalignment, broken `validate` stage for ODM, fake sine-wave confidence colors, SPA 404s on refresh, `NaN` JSON output, 20 GB vs 2 GB upload mismatch, `scaleInfoFor` defaulting to `georeferenced: true`, no auth/disk limits, stale artifacts on reruns, `models_dir`/`jobs_dir` CWD bugs |
+| **High** | 11 (11 fixed) | H1–H11 fixed (preset keyframe cap, ODM ENU mesh alignment, ODM validate metrics, no fake confidence colors, safe `scaleInfoFor` default, upload limit parity & early 413, strict JSON without `NaN`, SPA fallback, job deletion & disk-space check, stale artifact cleanup, backend-anchored relative paths) |
 | **Medium** | 14 | Unclosed file handles, concurrent `.tmp` race, 4K RAM blowup in masking, missing LAZ dep, unguarded grid/raster OOMs, hardcoded CORS, VFR/rel_alt/GPS edge cases, frontend error parsing & mock mismatches |
 | **Low** | 10 | Missing `LICENSE` & CI, unpinned deps, large unsplit JS bundle, unused/stale files, minor doc drift and UI polish |
 
@@ -49,7 +49,7 @@ A static audit of the LogosCarto repository covering bugs, security gaps, geospa
 
 ---
 
-## High
+## High (Fixed)
 
 ### H1. [FIXED] `balanced` and `accurate` presets are silently capped at 250 keyframes
 - **Where:** [config.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/config.py#L97), [keyframes.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/stages/keyframes.py#L712)
@@ -91,14 +91,9 @@ A static audit of the LogosCarto repository covering bugs, security gaps, geospa
 - **Where:** [pipeline.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/pipeline.py#L279-L331), [odm_engine.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/engines/odm_engine.py#L106-L160), [ingest.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/stages/ingest.py#L51-L108)
 - **Fix applied:** Added `_clean_stale_outputs()` on `force_from` (preserving `odm/opensfm/` when `rerun_from == "odm_meshing"`), removed stale `odm/geo.txt` and `odm/images/` in `OdmEngine.prepare_workspace()` when re-running without GPS, refreshed `input/video.*` on size/mtime change, and removed stale `telemetry_norm.csv` / `telemetry.*` when telemetry is omitted. Added regression test in `test_pipeline.py`.
 
-### H11. Relative `jobs_dir`, `models_dir`, and `.env` resolve against CWD
-- **Where:**
-  - [cli.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/cli.py#L14-L15)
-  - [config.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/config.py#L18)
-  - [masking.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/stages/masking.py#L147)
-- **Cause:** Unlike `api/jobs.py` (which anchors `jobs_dir` to `BACKEND_DIR`), `cli.py`, `config.py`, and `masking.py` resolve relative paths against the current working directory.
-- **Impact:** Running `python -m logoscarto.cli` with `PYTHONPATH=backend` from the repo root creates `./jobs` and `./models` at the root and misses `backend/.env`, so the API and CLI disagree on where jobs live.
-- **Fix:** Anchor default relative `jobs_dir`, `models_dir`, and `.env` resolution to `BACKEND_DIR` (or the repo root) consistently across API, CLI, and stages.
+### H11. [FIXED] Relative `jobs_dir`, `models_dir`, and `.env` resolve against CWD
+- **Where:** [config.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/config.py#L14-L45), [jobs.py](file:///c:/Users/WIN11/LogosCarto/backend/api/jobs.py#L54-L55), [cli.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/cli.py#L14-L15), [masking.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/stages/masking.py#L147)
+- **Fix applied:** Defined `BACKEND_DIR` in `config.py`, anchored `env_file` to `BACKEND_DIR / ".env"`, added `Settings.resolved_jobs_dir` and `Settings.resolved_models_dir`, and reused them across `api/jobs.py`, `cli.py`, and `masking.py`. Added regression test in `test_cli.py`.
 
 ---
 

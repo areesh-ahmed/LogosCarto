@@ -61,10 +61,7 @@ def check_disk_space(required_bytes: int = 0) -> None:
 
 
 def jobs_root() -> Path:
-    root = Path(settings.jobs_dir)
-    if not root.is_absolute():
-        root = BACKEND_DIR / root
-    return root
+    return settings.resolved_jobs_dir
 
 
 def _now_iso() -> str:

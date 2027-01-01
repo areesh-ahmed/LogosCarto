@@ -12,7 +12,7 @@ from logoscarto.pipeline import run_job
 
 
 def _job_dir(name: str) -> Path:
-    return Path(settings.jobs_dir) / name
+    return settings.resolved_jobs_dir / name
 
 
 def _compact(path: Path) -> str:

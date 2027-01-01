@@ -11,11 +11,17 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+BACKEND_DIR = Path(__file__).resolve().parents[1]          # .../backend
+
+
 class Settings(BaseSettings):
     """Process-wide settings, overridable via LOGOSCARTO_* env vars."""
 
     model_config = SettingsConfigDict(
-        env_prefix="LOGOSCARTO_", extra="ignore", env_file=".env", env_file_encoding="utf-8"
+        env_prefix="LOGOSCARTO_",
+        extra="ignore",
+        env_file=str(BACKEND_DIR / ".env"),
+        env_file_encoding="utf-8",
     )
 
     jobs_dir: str = "jobs"
@@ -32,6 +38,16 @@ class Settings(BaseSettings):
     api_key: str = ""
     rate_limit_per_min: int = 300
     rate_limit_create_per_min: int = 20
+
+    @property
+    def resolved_jobs_dir(self) -> Path:
+        root = Path(self.jobs_dir)
+        return root if root.is_absolute() else BACKEND_DIR / root
+
+    @property
+    def resolved_models_dir(self) -> Path:
+        root = Path(self.models_dir)
+        return root if root.is_absolute() else BACKEND_DIR / root
 
 
 settings = Settings()

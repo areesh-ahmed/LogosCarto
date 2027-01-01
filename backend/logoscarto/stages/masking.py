@@ -144,7 +144,7 @@ def run(ctx: "StageContext") -> dict:
         ctx.warn("masking: no keyframes to mask")
         return {"enabled": True, "frames": 0, "seconds": round(time.time() - t0, 3)}
 
-    seg = get_segmenter(mcfg, Path(settings.models_dir), ctx.log)
+    seg = get_segmenter(mcfg, settings.resolved_models_dir, ctx.log)
     device = str(getattr(seg, "device", "cpu"))
     if device == "cpu":
         ctx.warn("masking is running on CPU — expect this stage to be slow")
