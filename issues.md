@@ -51,17 +51,9 @@ A static audit of the LogosCarto repository covering bugs, security gaps, geospa
 
 ## High
 
-### H1. `balanced` and `accurate` presets are silently capped at 250 keyframes
-- **Where:** [keyframes.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/stages/keyframes.py#L712-L714)
-- **Cause:**
-  ```python
-  budget = getattr(kf, "max_keyframes", 250)
-  if ctx.preset and ctx.preset.max_keyframes < budget and getattr(kf, "max_keyframes", 250) == 250:
-      budget = ctx.preset.max_keyframes
-  ```
-  `kf.max_keyframes` defaults to `250`, so `ctx.preset.max_keyframes < 250` is **false** for `balanced` (`300`) and `accurate` (`600`).
-- **Impact:** `fast` gets 150 keyframes, while both `balanced` and `accurate` are silently capped at **250** unless `--set keyframes.max_keyframes=...` is explicitly passed. This contradicts `config.py`, `README.md`, `claude.md`, and the UI hints.
-- **Fix:** Change `KeyframeCfg.max_keyframes` to `Optional[int] = None` and fall back to `ctx.preset.max_keyframes` when unset.
+### H1. [FIXED] `balanced` and `accurate` presets are silently capped at 250 keyframes
+- **Where:** [config.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/config.py#L97), [keyframes.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/stages/keyframes.py#L712)
+- **Fix applied:** Changed `KeyframeCfg.max_keyframes` default from `250` to `Optional[int] = None` and used `ctx.preset.max_keyframes` when unset (`fast=150`, `balanced=300`, `accurate=600`), while keeping explicit overrides. Added regression test in `test_keyframes.py`.
 
 ### H2. ODM coordinate-frame mismatch between point cloud, mesh, and LAS
 - **Where:** [normalize.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/engines/normalize.py#L118-L168), [normalize.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/engines/normalize.py#L219-L290)

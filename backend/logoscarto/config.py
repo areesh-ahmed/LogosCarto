@@ -93,7 +93,7 @@ class KeyframeCfg(BaseModel):
     max_time_gap_s: float = 0.0
     min_gps_move_m: float = 0.5
     jpeg_quality: int = 95
-    max_keyframes: int = 250
+    max_keyframes: Optional[int] = None
 
 
 class MaskCfg(BaseModel):

@@ -267,6 +267,22 @@ def test_native_logoscarto_uses_max_time_gap_zero():
     assert cfg_custom.resolved_keyframes.max_time_gap_s == 2.5
 
 
+def test_preset_max_keyframes_not_capped_at_250():
+    """H1: balanced (300) and accurate (600) must not be capped at 250."""
+    for preset, expected in (("fast", 150), ("balanced", 300), ("accurate", 600)):
+        cfg = JobConfig(preset=preset)
+        assert cfg.keyframes.max_keyframes is None
+        budget = (
+            cfg.keyframes.max_keyframes
+            if cfg.keyframes.max_keyframes is not None
+            else cfg.resolved_preset.max_keyframes
+        )
+        assert budget == expected
+
+    override = JobConfig(preset="accurate", keyframes=KeyframeCfg(max_keyframes=180))
+    assert override.keyframes.max_keyframes == 180
+
+
 # --------------------------------------------------------------------------- #
 # Intelligent Keyframe Filtering Unit Tests
 # --------------------------------------------------------------------------- #

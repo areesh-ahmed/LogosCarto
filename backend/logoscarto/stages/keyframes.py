@@ -709,9 +709,7 @@ def run(ctx: "StageContext") -> dict:
 
     # ---- phase 2 ----------------------------------------------------------
     t_sel = time.time()
-    budget = getattr(kf, "max_keyframes", 250)
-    if ctx.preset and ctx.preset.max_keyframes < budget and getattr(kf, "max_keyframes", 250) == 250:
-        budget = ctx.preset.max_keyframes
+    budget = kf.max_keyframes if kf.max_keyframes is not None else ctx.preset.max_keyframes
     positions, reasons, final_thr = select(
         data["sharpness"], data["disp"], data["lat"], data["lon"],
         kf, flow_thr_px, budget, min_keyframes=min_keyframes,
