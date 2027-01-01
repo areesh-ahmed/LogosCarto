@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRef } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api, ApiError } from '../api/client'
 import { LogPanel } from '../components/LogPanel'
 import { Panel } from '../components/Panel'
@@ -13,6 +13,7 @@ import { scaleInfoFor } from '../lib/scale'
 
 export function JobDetail() {
   const { id } = useParams<{ id: string }>()
+  const navigate = useNavigate()
   const logRef = useRef<HTMLDivElement>(null)
   const qc = useQueryClient()
 
@@ -31,6 +32,14 @@ export function JobDetail() {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['job', id] })
       void qc.invalidateQueries({ queryKey: ['jobs'] })
+    },
+  })
+
+  const deleteMut = useMutation({
+    mutationFn: () => api.deleteJob(id as string),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['jobs'] })
+      navigate('/')
     },
   })
 
@@ -68,7 +77,7 @@ export function JobDetail() {
         </Link>
         <div className="mt-2 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2">
           <h1 className="font-mono text-[20px] font-bold text-[#ededed]">{job.job_id}</h1>
-          {active && (
+          {active ? (
             <button
               type="button"
               disabled={cancelMut.isPending}
@@ -81,8 +90,26 @@ export function JobDetail() {
             >
               {cancelMut.isPending ? 'Cancelling...' : 'Cancel'}
             </button>
+          ) : (
+            <button
+              type="button"
+              disabled={deleteMut.isPending}
+              onClick={() => {
+                if (window.confirm('Delete this job and all of its files?')) {
+                  deleteMut.mutate()
+                }
+              }}
+              className="lc-btn"
+            >
+              {deleteMut.isPending ? 'Deleting...' : 'Delete'}
+            </button>
           )}
         </div>
+        {deleteMut.error && (
+          <p className="mt-1 text-[12px] text-[#f87171]">
+            {(deleteMut.error as Error).message}
+          </p>
+        )}
         <p className="mt-1 text-[12px] text-[#999999]">
           <StateBadge state={job.state} />
           {' | '}

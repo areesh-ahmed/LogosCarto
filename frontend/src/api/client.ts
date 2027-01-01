@@ -17,6 +17,7 @@ export interface Api {
     onUploadProgress?: (fraction: number) => void,
   ): Promise<{ job_id: string }>
   cancelJob(id: string): Promise<void>
+  deleteJob(id: string): Promise<void>
   getLog(id: string, tail?: number): Promise<string>
   getFiles(id: string): Promise<FileEntry[]>
   /** Load web/meta.json; mocks synthesise a procedural site when no files exist. */
@@ -115,6 +116,14 @@ const realApi: Api = {
       headers: authHeaders(),
     })
     if (!res.ok) throw new ApiError(res.status, res.statusText || 'cancel failed')
+  },
+
+  async deleteJob(id) {
+    const res = await fetch(jobPath(id), {
+      method: 'DELETE',
+      headers: authHeaders(),
+    })
+    if (!res.ok) throw new ApiError(res.status, res.statusText || 'delete failed')
   },
 
   async getLog(id, tail = 200) {

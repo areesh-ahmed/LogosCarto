@@ -83,11 +83,9 @@ A static audit of the LogosCarto repository covering bugs, security gaps, geospa
 - **Where:** [main.py](file:///c:/Users/WIN11/LogosCarto/backend/api/main.py#L377-L405)
 - **Fix applied:** Replaced the root `StaticFiles` mount with `/assets` static mounting plus `_serve_spa()` catch-all GET fallback returning `index.html` for React Router paths (e.g. `/new`, `/jobs/<id>`), keeping `/api/*` as 404 and blocking directory traversal with 403. Added regression test in `test_api.py`.
 
-### H9. No job deletion, disk-space checks, or retention cleanup
-- **Where:** [main.py](file:///c:/Users/WIN11/LogosCarto/backend/api/main.py), [jobs.py](file:///c:/Users/WIN11/LogosCarto/backend/api/jobs.py)
-- **Cause:** Each job keeps raw video, extracted keyframes, masks, SfM DB, dense workspace, ODM workspace, and outputs indefinitely, with no `DELETE /api/jobs/{id}` endpoint and no free-space check.
-- **Impact:** A few 4K jobs can easily exhaust 50–100+ GB of disk space and fail mid-stage.
-- **Fix:** Add `DELETE /api/jobs/{id}` (refusing or cancelling active jobs), pre-flight disk-space checks, and optional pruning of intermediate directories (`dense/ws`, `frames/`, etc.).
+### H9. [FIXED] No job deletion, disk-space checks, or retention cleanup
+- **Where:** [config.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/config.py#L24), [jobs.py](file:///c:/Users/WIN11/LogosCarto/backend/api/jobs.py#L40-L57), [jobs.py](file:///c:/Users/WIN11/LogosCarto/backend/api/jobs.py#L248-L263), [main.py](file:///c:/Users/WIN11/LogosCarto/backend/api/main.py#L240-L246), [main.py](file:///c:/Users/WIN11/LogosCarto/backend/api/main.py#L376-L386), [JobDetail.tsx](file:///c:/Users/WIN11/LogosCarto/frontend/src/pages/JobDetail.tsx#L78-L108)
+- **Fix applied:** Added `LOGOSCARTO_MIN_FREE_DISK_MB` (default `2048`), pre-flight `check_disk_space()` returning HTTP `507` on `POST /api/jobs`, `DELETE /api/jobs/{job_id}` (returns `409` if actively running, removes workspace otherwise), and a `Delete` button in `JobDetail.tsx` with `client.ts`/`mock.ts` support. Added regression tests in `test_api.py`. *(Automated retention pruning can be added later if needed.)*
 
 ### H10. Stale artifacts survive across reruns and `--force-from`
 - **Where:**

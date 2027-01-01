@@ -241,6 +241,10 @@ async def create_job(
 
     job_id = jobs.new_id()
     job_dir = jobs.jobs_root() / job_id
+    try:
+        jobs.check_disk_space()
+    except jobs.InsufficientDiskSpace as exc:
+        raise HTTPException(507, str(exc))
     (job_dir / "input").mkdir(parents=True, exist_ok=True)
     limit = settings.max_upload_mb * (1 << 20)
     try:
@@ -371,6 +375,18 @@ def job_report_file(job_id: str, path: str) -> FileResponse:
 def cancel_job(job_id: str) -> dict:
     _job_dir(job_id)
     return {"cancelled": jobs.cancel(job_id)}
+
+
+@app.delete("/api/jobs/{job_id}")
+def delete_job_endpoint(job_id: str) -> dict:
+    _job_dir(job_id)
+    try:
+        deleted = jobs.delete_job(job_id)
+    except jobs.JobBusy as exc:
+        raise HTTPException(409, str(exc))
+    if not deleted:
+        raise HTTPException(404, f"unknown job {job_id!r}")
+    return {"deleted": True, "job_id": job_id}
 
 
 # --------------------------------------------------------------------------- #

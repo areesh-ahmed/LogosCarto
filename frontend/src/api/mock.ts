@@ -429,6 +429,12 @@ export const mockApi: Api = {
     return delay(undefined)
   },
 
+  async deleteJob(id) {
+    store.delete(id)
+    viewerCache.delete(id)
+    return delay(undefined)
+  },
+
   async getFiles(id) {
     if (id === 'mock-real-demo') {
       return delay(filesFromMetrics(await loadRealDemoMetrics()) ?? MOCK_FILES)

@@ -13,6 +13,7 @@ import math
 import os
 import queue
 import secrets
+import shutil
 import subprocess
 import sys
 import threading
@@ -35,6 +36,28 @@ class UploadTooLarge(Exception):
 
 class BadUpload(Exception):
     pass
+
+
+class InsufficientDiskSpace(Exception):
+    pass
+
+
+class JobBusy(Exception):
+    pass
+
+
+def check_disk_space(required_bytes: int = 0) -> None:
+    """Raise InsufficientDiskSpace if free disk falls below reserve + required_bytes."""
+    root = jobs_root()
+    root.mkdir(parents=True, exist_ok=True)
+    free = shutil.disk_usage(root).free
+    min_free = settings.min_free_disk_mb * (1 << 20)
+    if free < required_bytes + min_free:
+        free_mb = free // (1 << 20)
+        raise InsufficientDiskSpace(
+            f"insufficient disk space: {free_mb} MB free, need at least "
+            f"{(required_bytes + min_free) // (1 << 20)} MB"
+        )
 
 
 def jobs_root() -> Path:
@@ -138,7 +161,8 @@ def _run_one(job_id: str) -> None:
     if skip:
         with _lock:
             _cancelled.discard(job_id)
-        write_status(job_dir, {"state": "failed", "message": "cancelled"})
+        if job_dir.exists():
+            write_status(job_dir, {"state": "failed", "message": "cancelled"})
         return
 
     write_status(job_dir, {"state": "running", "message": ""})
@@ -243,6 +267,24 @@ def cancel(job_id: str) -> bool:
     if is_odm:
         _cleanup_odm_container(container_name)
     write_status(job_dir, {"state": "failed", "message": "cancelled"})
+    return True
+
+
+def delete_job(job_id: str) -> bool:
+    """Delete a non-running job workspace. Raises JobBusy if actively running."""
+    root = jobs_root().resolve()
+    if not job_id or "/" in job_id or "\\" in job_id or ".." in job_id:
+        return False
+    job_dir = (root / job_id).resolve()
+    if job_dir.parent != root or not job_dir.is_dir():
+        return False
+    with _lock:
+        if _running["job_id"] == job_id and _running["proc"] is not None:
+            raise JobBusy(f"job {job_id!r} is currently running; cancel it first")
+        state = _read_status(job_dir).get("state")
+        if state == "queued":
+            _cancelled.add(job_id)
+    shutil.rmtree(job_dir)
     return True
 
 

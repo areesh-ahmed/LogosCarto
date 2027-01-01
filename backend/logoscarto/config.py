@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     jobs_dir: str = "jobs"
     models_dir: str = "models"
     max_upload_mb: int = 2048
+    min_free_disk_mb: int = 2048
     colmap_backend: Literal["pycolmap", "cli"] = "pycolmap"
     colmap_bin: str = ""          # path to a CUDA COLMAP CLI (LOGOSCARTO_COLMAP_BIN)
     odm_image: str = "opendronemap/odm:3.6.2"

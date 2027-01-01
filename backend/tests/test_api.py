@@ -234,3 +234,26 @@ def test_spa_fallback_routes_and_guards(tmp_path):
     with pytest.raises(HTTPException) as exc:
         _serve_spa(dist, "../secret.txt")
     assert exc.value.status_code == 403
+
+
+def test_delete_job_and_disk_space_check(api, monkeypatch):
+    # Delete removes completed/queued job workspace
+    jid = _post_job(api).json()["job_id"]
+    job_dir = jobs.jobs_root() / jid
+    assert job_dir.is_dir()
+    r = api.delete(f"/api/jobs/{jid}")
+    assert r.status_code == 200 and r.json() == {"deleted": True, "job_id": jid}
+    assert not job_dir.exists()
+    assert api.delete(f"/api/jobs/{jid}").status_code == 404
+
+    # Actively running job refuses delete with 409
+    jid2 = _post_job(api).json()["job_id"]
+    jobs._running = {"job_id": jid2, "proc": object()}
+    try:
+        assert api.delete(f"/api/jobs/{jid2}").status_code == 409
+    finally:
+        jobs._running = {"job_id": None, "proc": None}
+
+    # Insufficient disk space returns 507 before saving upload
+    monkeypatch.setattr(jobs, "check_disk_space", lambda required_bytes=0: (_ for _ in ()).throw(jobs.InsufficientDiskSpace("disk full")))
+    assert _post_job(api).status_code == 507
