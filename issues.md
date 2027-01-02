@@ -12,7 +12,7 @@ A static audit of the LogosCarto repository covering bugs, security gaps, geospa
 | :--- | :---: | :--- |
 | **Critical** | 5 (5 fixed) | C1–C5 fixed (downsampling crash, `cancel()` without Docker, `..` path check, unvalidated `rerun_from`, optional API key auth & rate limiting) |
 | **High** | 11 (11 fixed) | H1–H11 fixed (preset keyframe cap, ODM ENU mesh alignment, ODM validate metrics, no fake confidence colors, safe `scaleInfoFor` default, upload limit parity & early 413, strict JSON without `NaN`, SPA fallback, job deletion & disk-space check, stale artifact cleanup, backend-anchored relative paths) |
-| **Medium** | 14 (5 fixed) | M1–M5 fixed; M6–M14 remaining |
+| **Medium** | 14 (7 fixed) | M1–M7 fixed; M8–M14 remaining |
 | **Low** | 10 | Missing `LICENSE` & CI, unpinned deps, large unsplit JS bundle, unused/stale files, minor doc drift and UI polish |
 
 ---
@@ -123,11 +123,9 @@ A static audit of the LogosCarto repository covering bugs, security gaps, geospa
 - **Where:** [mesh.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/stages/mesh.py#L112-L133), [export.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/stages/export.py#L97-L120)
 - **Fix applied:** Added `MAX_GRID_DIM = 4096` / `MAX_RASTER_DIM = 4096` caps, empty-input guards, and automatic `cell` coarsening + index clipping so stray outlier points cannot trigger OOM allocations. Added regression test in `test_export.py`.
 
-### M7. Blocking Docker subprocess calls in `/api/health` and missing timeout in `odm_engine`
-- **Where:** [main.py](file:///c:/Users/WIN11/LogosCarto/backend/api/main.py#L92-L114), [odm_preflight.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/engines/odm_preflight.py#L35-L60), [odm_engine.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/engines/odm_engine.py#L268-L274)
-- **Cause:** `/api/health` is polled every 10 s and calls `check_docker_running()` repeatedly across helper functions (each with 4–5 s timeout), plus cold-imports `pycolmap` and `torch`. Meanwhile `OdmEngine.run()` has no timeout on `proc.wait()`.
-- **Impact:** Slow or stalled UI health checks when Docker is hung; wedged ODM containers block the single FIFO worker forever.
-- **Fix:** Cache Docker probe results briefly (e.g. 15–30 s), run one `docker info` check per probe, and add a configurable job timeout.
+### M7. [FIXED] Blocking Docker subprocess calls in `/api/health` and missing timeout in `odm_engine`
+- **Where:** [odm_preflight.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/engines/odm_preflight.py#L14-L99), [config.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/config.py#L31), [odm_engine.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/engines/odm_engine.py#L254-L315)
+- **Fix applied:** Eliminated redundant `docker info` calls inside `probe_docker()`, added a 20 s thread-safe TTL cache with `reset_probe_cache()`, added `LOGOSCARTO_ODM_TIMEOUT_S` enforced via a watchdog `threading.Timer` in `OdmEngine.run()`, and added `timeout=10` + `OSError` guards around Docker cleanup. Updated `test_probe_docker` in `test_odm.py`.
 
 ### M8. Unhandled exceptions in `job_detail`, `create_job`, and `georef`
 - **Where:**

@@ -8,6 +8,7 @@ import os
 import re
 import shutil
 import subprocess
+import threading
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional
 
@@ -263,20 +264,45 @@ class OdmEngine(ReconstructionEngine):
         )
 
         detected_stages = []
-        try:
-            for raw_line in proc.stdout:
-                line = raw_line.strip()
-                if not line:
-                    continue
-                ctx.log.info("[ODM] %s", line)
+        timeout_s = float(getattr(settings, "odm_timeout_s", 0.0) or 0.0)
+        timed_out = threading.Event()
+        timer: Optional[threading.Timer] = None
 
-                m = _STAGE_RE.search(line)
-                if m:
-                    stage_name = m.group(1).strip()
-                    detected_stages.append(stage_name)
-                    ctx.log.info("ODM stage detected: %s", stage_name)
+        def _on_timeout() -> None:
+            timed_out.set()
+            ctx.log.error("ODM exceeded timeout of %.0fs; stopping container %s", timeout_s, container_name)
+            try:
+                subprocess.run(["docker", "stop", "-t", "2", container_name], capture_output=True, check=False, timeout=10)
+                subprocess.run(["docker", "rm", "-f", container_name], capture_output=True, check=False, timeout=10)
+            except (FileNotFoundError, subprocess.SubprocessError, OSError):
+                pass
+            try:
+                proc.kill()
+            except OSError:
+                pass
+
+        if timeout_s > 0:
+            timer = threading.Timer(timeout_s, _on_timeout)
+            timer.daemon = True
+            timer.start()
+
+        try:
+            if proc.stdout is not None:
+                for raw_line in proc.stdout:
+                    line = raw_line.strip()
+                    if not line:
+                        continue
+                    ctx.log.info("[ODM] %s", line)
+
+                    m = _STAGE_RE.search(line)
+                    if m:
+                        stage_name = m.group(1).strip()
+                        detected_stages.append(stage_name)
+                        ctx.log.info("ODM stage detected: %s", stage_name)
 
             ret = proc.wait()
+            if timed_out.is_set():
+                raise TimeoutError(f"OpenDroneMap Docker process timed out after {timeout_s:.0f}s")
             if ret != 0:
                 raise RuntimeError(
                     f"OpenDroneMap Docker process exited with error code {ret}. "
@@ -284,12 +310,20 @@ class OdmEngine(ReconstructionEngine):
                 )
         except Exception:
             # On exception or interrupt, clean up container
-            subprocess.run(["docker", "stop", "-t", "2", container_name], capture_output=True, check=False)
-            subprocess.run(["docker", "rm", "-f", container_name], capture_output=True, check=False)
+            try:
+                subprocess.run(["docker", "stop", "-t", "2", container_name], capture_output=True, check=False, timeout=10)
+                subprocess.run(["docker", "rm", "-f", container_name], capture_output=True, check=False, timeout=10)
+            except (FileNotFoundError, subprocess.SubprocessError, OSError):
+                pass
             raise
         finally:
+            if timer is not None:
+                timer.cancel()
             # Guarantee container removal
-            subprocess.run(["docker", "rm", "-f", container_name], capture_output=True, check=False)
+            try:
+                subprocess.run(["docker", "rm", "-f", container_name], capture_output=True, check=False, timeout=10)
+            except (FileNotFoundError, subprocess.SubprocessError, OSError):
+                pass
 
         return {
             "engine": "odm",

@@ -86,6 +86,9 @@ def test_preflight_checks(monkeypatch):
 
 
 def test_probe_docker(monkeypatch):
+    from logoscarto.engines.odm_preflight import reset_probe_cache
+
+    reset_probe_cache()
     monkeypatch.setattr("shutil.which", lambda cmd: "/usr/bin/docker")
     with patch("subprocess.run") as mock_run:
         mock_run.return_value = MagicMock(returncode=0, stdout="24.0.5")
@@ -93,6 +96,12 @@ def test_probe_docker(monkeypatch):
         assert h["installed"] is True
         assert h["running"] is True
         assert h["image"] == "opendronemap/odm:3.6.2"
+        first_calls = mock_run.call_count
+        assert first_calls == 3  # info (version), image inspect, info (runtimes)
+        # Second call within TTL hits cache
+        probe_docker("opendronemap/odm:3.6.2")
+        assert mock_run.call_count == first_calls
+    reset_probe_cache()
 
 
 # --------------------------------------------------------------------------- #

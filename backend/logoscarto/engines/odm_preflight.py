@@ -5,9 +5,21 @@ from __future__ import annotations
 import logging
 import shutil
 import subprocess
+import threading
+import time
 from typing import Optional
 
 log = logging.getLogger(__name__)
+
+_PROBE_CACHE_TTL_S = 20.0
+_probe_lock = threading.Lock()
+_probe_cache: dict[str, tuple[float, dict]] = {}
+
+
+def reset_probe_cache() -> None:
+    """Clear cached probe_docker() results."""
+    with _probe_lock:
+        _probe_cache.clear()
 
 
 def check_docker_installed() -> bool:
@@ -32,9 +44,9 @@ def check_docker_running(timeout: float = 4.0) -> bool:
         return False
 
 
-def check_image_available(image: str, timeout: float = 5.0) -> bool:
+def check_image_available(image: str, timeout: float = 5.0, *, _assume_running: bool = False) -> bool:
     """Return True if the specified Docker image is cached locally."""
-    if not check_docker_running(timeout=timeout):
+    if not _assume_running and not check_docker_running(timeout=timeout):
         return False
     try:
         res = subprocess.run(
@@ -48,9 +60,9 @@ def check_image_available(image: str, timeout: float = 5.0) -> bool:
         return False
 
 
-def check_gpu_support(timeout: float = 4.0) -> bool:
+def check_gpu_support(timeout: float = 4.0, *, _assume_running: bool = False) -> bool:
     """Check if Docker supports the NVIDIA GPU container runtime."""
-    if not check_docker_running(timeout=timeout):
+    if not _assume_running and not check_docker_running(timeout=timeout):
         return False
     try:
         res = subprocess.run(
@@ -67,21 +79,32 @@ def check_gpu_support(timeout: float = 4.0) -> bool:
     return False
 
 
-def probe_docker(image: Optional[str] = None) -> dict:
-    """Probe Docker environment and return a summary dictionary for /api/health."""
+def probe_docker(image: Optional[str] = None, *, use_cache: bool = True) -> dict:
+    """Probe Docker environment once and cache briefly for /api/health polling."""
+    target_img = image or "opendronemap/odm:3.6.2"
+    now = time.monotonic()
+    if use_cache:
+        with _probe_lock:
+            hit = _probe_cache.get(target_img)
+            if hit is not None and (now - hit[0]) < _PROBE_CACHE_TTL_S:
+                return dict(hit[1])
+
     installed = check_docker_installed()
     running = check_docker_running() if installed else False
-    target_img = image or "opendronemap/odm:3.6.2"
-    img_available = check_image_available(target_img) if running else False
-    gpu = check_gpu_support() if running else False
+    img_available = check_image_available(target_img, _assume_running=True) if running else False
+    gpu = check_gpu_support(_assume_running=True) if running else False
 
-    return {
+    result = {
         "installed": installed,
         "running": running,
         "image": target_img,
         "image_available": img_available,
         "gpu_available": gpu,
     }
+    if use_cache:
+        with _probe_lock:
+            _probe_cache[target_img] = (now, dict(result))
+    return result
 
 
 def ensure_docker_ready(image: str, use_gpu: bool = False) -> None:

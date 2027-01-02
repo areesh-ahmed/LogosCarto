@@ -33,6 +33,7 @@ class Settings(BaseSettings):
     odm_image: str = "opendronemap/odm:3.6.2"
     odm_gpu_image: str = "opendronemap/odm:3.6.2-gpu"
     odm_use_gpu: bool = False
+    odm_timeout_s: float = 0.0    # 0 = no limit (LOGOSCARTO_ODM_TIMEOUT_S)
     # Optional API security settings (LOGOSCARTO_API_KEY, LOGOSCARTO_RATE_LIMIT_*).
     # Leave api_key empty only for local single-user development on 127.0.0.1.
     api_key: str = ""
