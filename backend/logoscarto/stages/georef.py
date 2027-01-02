@@ -297,8 +297,10 @@ def run(ctx: "StageContext") -> dict:
 
         P = np.zeros((0, 3))
         if branch == "collinear":
-            d = read_ply(paths.sfm / "sparse.ply")
-            P = np.stack([d["x"], d["y"], d["z"]], axis=-1).astype(float)
+            sparse_path = paths.sfm / "sparse.ply"
+            if sparse_path.exists():
+                d = read_ply(sparse_path)
+                P = np.stack([d["x"], d["y"], d["z"]], axis=-1).astype(float)
             if len(P) < 10:
                 ctx.warn("collinear branch needs a sparse cloud for the ground "
                          "plane; falling back to sim3")

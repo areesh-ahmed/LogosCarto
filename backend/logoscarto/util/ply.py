@@ -11,7 +11,12 @@ from pathlib import Path
 
 import numpy as np
 
-_NP_TO_PLY = {"f4": "float", "f8": "double", "u1": "uchar", "i4": "int", "u4": "uint"}
+_NP_TO_PLY = {
+    "f4": "float", "f8": "double",
+    "u1": "uchar", "i1": "char",
+    "u2": "ushort", "i2": "short",
+    "i4": "int", "u4": "uint",
+}
 _PLY_TO_NP = {v: k for k, v in _NP_TO_PLY.items()}
 
 
@@ -71,15 +76,26 @@ def read_ply(path) -> dict[str, np.ndarray]:
         if fmt != b"format binary_little_endian 1.0":
             raise ValueError(f"unsupported PLY format: {fmt!r}")
         n = 0
+        in_vertex = False
         fields: list[tuple[str, str]] = []
         while True:
             line = fh.readline().strip()
+            if not line:
+                raise ValueError("unexpected EOF before end_header")
             if line == b"end_header":
                 break
             if line.startswith(b"element vertex"):
                 n = int(line.split()[-1])
-            elif line.startswith(b"property"):
-                _, pt, name = line.split()
+                in_vertex = True
+            elif line.startswith(b"element "):
+                in_vertex = False
+            elif in_vertex and line.startswith(b"property list"):
+                raise ValueError("unsupported PLY property list in vertex element")
+            elif in_vertex and line.startswith(b"property"):
+                parts = line.split()
+                if len(parts) != 3:
+                    raise ValueError(f"malformed PLY property line: {line!r}")
+                _, pt, name = parts
                 fields.append((name.decode(), pt.decode()))
         dtype = np.dtype([(name, _PLY_TO_NP.get(pt, "f4")) for name, pt in fields])
         rec = np.frombuffer(fh.read(n * dtype.itemsize), dtype=dtype, count=n)

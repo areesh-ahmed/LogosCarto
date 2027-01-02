@@ -28,7 +28,9 @@ def umeyama(src, dst, w=None, dim=3):
     dst = np.asarray(dst, float)[:, :dim]
     n = src.shape[0]
     w = np.ones(n) if w is None else np.asarray(w, float)
-    wsum = w.sum()
+    wsum = float(w.sum())
+    if n == 0 or wsum <= 0 or not math.isfinite(wsum):
+        raise ValueError("umeyama requires non-empty points with positive weight sum")
     mu_s = (w[:, None] * src).sum(0) / wsum
     mu_d = (w[:, None] * dst).sum(0) / wsum
     sc, dc = src - mu_s, dst - mu_d
@@ -89,6 +91,8 @@ def fit_plane_ransac(pts, thr, iters=1000, seed=0):
     """Returns (unit_normal, d, inlier_mask) for the plane ``n·x + d = 0``."""
     pts = np.asarray(pts, float)
     n = len(pts)
+    if n < 3:
+        raise ValueError(f"fit_plane_ransac requires at least 3 points, got {n}")
     rng = np.random.default_rng(seed)
     best_mask, best_cnt = None, -1
     for _ in range(int(iters)):
@@ -128,7 +132,10 @@ def align_vector_to_z(nrm) -> np.ndarray:
 
 def quat_wxyz_to_R(qw, qx, qy, qz) -> np.ndarray:
     q = np.array([qw, qx, qy, qz], float)
-    q = q / np.linalg.norm(q)
+    norm = float(np.linalg.norm(q))
+    if norm < 1e-12 or not math.isfinite(norm):
+        raise ValueError("quat_wxyz_to_R received a zero or non-finite quaternion")
+    q = q / norm
     w, x, y, z = q
     return np.array([
         [1 - 2 * (y * y + z * z), 2 * (x * y - w * z),     2 * (x * z + w * y)],

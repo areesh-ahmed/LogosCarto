@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import re
 import secrets
 import threading
@@ -235,6 +236,10 @@ async def create_job(
         raise HTTPException(400, f"unknown preset {preset!r}; choose {sorted(PRESETS)}")
     if engine not in ("logoscarto", "odm"):
         raise HTTPException(400, f"unknown engine {engine!r}; choose 'logoscarto' or 'odm'")
+    if not math.isfinite(telemetry_offset_s):
+        raise HTTPException(400, "telemetry_offset_s must be finite")
+    if assumed_altitude_m is not None and (not math.isfinite(assumed_altitude_m) or assumed_altitude_m <= 0):
+        raise HTTPException(400, "assumed_altitude_m must be a positive finite number")
     v_ext = _check_ext(video.filename, jobs.VIDEO_EXT, "video")
     have_tel = telemetry is not None and (telemetry.filename or "")
     t_ext = _check_ext(telemetry.filename, jobs.TELEMETRY_EXT, "telemetry") if have_tel else None
@@ -260,15 +265,21 @@ async def create_job(
         shutil.rmtree(job_dir, ignore_errors=True)
         raise HTTPException(413, f"upload exceeds {settings.max_upload_mb} MB")
 
-    cfg = JobConfig(
-        video_path=str(v_path),
-        telemetry_path=str(t_path) if t_path else None,
-        preset=preset,
-        engine=engine,
-        mask_dynamic=mask_dynamic,
-        telemetry_offset_s=telemetry_offset_s,
-        georef=GeorefCfg(assumed_altitude_m=assumed_altitude_m),
-    )
+    try:
+        cfg = JobConfig(
+            video_path=str(v_path),
+            telemetry_path=str(t_path) if t_path else None,
+            preset=preset,
+            engine=engine,
+            mask_dynamic=mask_dynamic,
+            telemetry_offset_s=telemetry_offset_s,
+            georef=GeorefCfg(assumed_altitude_m=assumed_altitude_m),
+        )
+    except ValueError as exc:
+        import shutil
+
+        shutil.rmtree(job_dir, ignore_errors=True)
+        raise HTTPException(400, f"invalid job configuration: {exc}")
     cfg.to_json(job_dir)
     odm_dump = cfg.resolved_odm.model_dump() if engine == "odm" else None
     jobs.init_status(job_dir, job_id, preset, engine=engine, odm=odm_dump)
@@ -313,14 +324,18 @@ def list_jobs() -> list[dict]:
 def job_detail(job_id: str) -> dict:
     d = _job_dir(job_id)
     st = {"job_id": job_id, "engine": "logoscarto"}
-    if (d / "status.json").exists():
-        st = json.loads((d / "status.json").read_text(encoding="utf-8"))
+    status_path = d / "status.json"
+    if status_path.exists():
+        try:
+            st = json.loads(status_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise HTTPException(500, f"corrupted status.json for job {job_id!r}: {exc}")
     if not st.get("engine"):
         cfg_path = d / "config.json"
         if cfg_path.exists():
             try:
                 st["engine"] = json.loads(cfg_path.read_text(encoding="utf-8")).get("engine", "logoscarto")
-            except Exception:
+            except (OSError, json.JSONDecodeError):
                 st["engine"] = "logoscarto"
         else:
             st["engine"] = "logoscarto"
@@ -333,7 +348,13 @@ def job_detail(job_id: str) -> dict:
             except Exception:
                 pass
     mj = d / "report" / "metrics.json"
-    st["metrics"] = json.loads(mj.read_text(encoding="utf-8")) if mj.exists() else None
+    if mj.exists():
+        try:
+            st["metrics"] = json.loads(mj.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            st["metrics"] = None
+    else:
+        st["metrics"] = None
     return st
 
 

@@ -12,7 +12,7 @@ A static audit of the LogosCarto repository covering bugs, security gaps, geospa
 | :--- | :---: | :--- |
 | **Critical** | 5 (5 fixed) | C1–C5 fixed (downsampling crash, `cancel()` without Docker, `..` path check, unvalidated `rerun_from`, optional API key auth & rate limiting) |
 | **High** | 11 (11 fixed) | H1–H11 fixed (preset keyframe cap, ODM ENU mesh alignment, ODM validate metrics, no fake confidence colors, safe `scaleInfoFor` default, upload limit parity & early 413, strict JSON without `NaN`, SPA fallback, job deletion & disk-space check, stale artifact cleanup, backend-anchored relative paths) |
-| **Medium** | 14 (7 fixed) | M1–M7 fixed; M8–M14 remaining |
+| **Medium** | 14 (8 fixed) | M1–M8 fixed; M9–M14 remaining |
 | **Low** | 10 | Missing `LICENSE` & CI, unpinned deps, large unsplit JS bundle, unused/stale files, minor doc drift and UI polish |
 
 ---
@@ -127,15 +127,9 @@ A static audit of the LogosCarto repository covering bugs, security gaps, geospa
 - **Where:** [odm_preflight.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/engines/odm_preflight.py#L14-L99), [config.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/config.py#L31), [odm_engine.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/engines/odm_engine.py#L254-L315)
 - **Fix applied:** Eliminated redundant `docker info` calls inside `probe_docker()`, added a 20 s thread-safe TTL cache with `reset_probe_cache()`, added `LOGOSCARTO_ODM_TIMEOUT_S` enforced via a watchdog `threading.Timer` in `OdmEngine.run()`, and added `timeout=10` + `OSError` guards around Docker cleanup. Updated `test_probe_docker` in `test_odm.py`.
 
-### M8. Unhandled exceptions in `job_detail`, `create_job`, and `georef`
-- **Where:**
-  - [main.py](file:///c:/Users/WIN11/LogosCarto/backend/api/main.py#L151-L160) (`JobConfig` without `try/except ValueError`; no validation on `assumed_altitude_m <= 0` or non-finite floats)
-  - [main.py](file:///c:/Users/WIN11/LogosCarto/backend/api/main.py#L206-L225) (`json.loads` without `try/except (OSError, json.JSONDecodeError)`)
-  - [georef.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/stages/georef.py#L293) (`read_ply(paths.sfm / "sparse.ply")` without `.exists()` check)
-  - [sim3.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/util/sim3.py#L95), [sim3.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/util/sim3.py#L131) (`fit_plane_ransac` without `n < 3` guard; `quat_wxyz_to_R` without zero-norm guard)
-  - [ply.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/util/ply.py#L82) (`line.split()` crashes on `property list` headers; `write_ply` silently narrows `int64`/`uint16` to `float32`)
-- **Impact:** Corrupted state files, bad form inputs, or edge-case point clouds produce unhandled HTTP 500s or cryptic crashes.
-- **Fix:** Add explicit validation and return HTTP 400/500 with clear messages; guard math/PLY helpers against degenerate inputs.
+### M8. [FIXED] Unhandled exceptions in `job_detail`, `create_job`, and `georef`
+- **Where:** [main.py](file:///c:/Users/WIN11/LogosCarto/backend/api/main.py#L240-L335), [georef.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/stages/georef.py#L298-L307), [sim3.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/util/sim3.py#L31-L140), [ply.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/util/ply.py#L14-L102)
+- **Fix applied:** Validated `telemetry_offset_s` (finite), `assumed_altitude_m` (positive finite), and `JobConfig` errors as HTTP `400` (with cleanup); guarded `status.json`/`metrics.json` JSON parsing in `job_detail()`; checked `sparse.ply` existence in `georef` collinear branch; added guards to `umeyama()`, `fit_plane_ransac()`, and `quat_wxyz_to_R()`; hardened `ply.py` against `property list`, extra elements, and EOF, and added `i1`/`u2`/`i2` dtypes. Added regression test in `test_api.py`.
 
 ### M9. Telemetry parsing and video-timing assumptions can silently mis-georeference
 - **Where:**

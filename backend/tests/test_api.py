@@ -257,3 +257,14 @@ def test_delete_job_and_disk_space_check(api, monkeypatch):
     # Insufficient disk space returns 507 before saving upload
     monkeypatch.setattr(jobs, "check_disk_space", lambda required_bytes=0: (_ for _ in ()).throw(jobs.InsufficientDiskSpace("disk full")))
     assert _post_job(api).status_code == 507
+
+
+def test_create_job_validates_numeric_inputs_and_handles_corrupt_json(api):
+    assert _post_job(api, assumed_altitude_m="-5").status_code == 400
+    assert _post_job(api, assumed_altitude_m="0").status_code == 400
+    assert _post_job(api, telemetry_offset_s="nan").status_code == 400
+
+    d = jobs.jobs_root() / "corrupt-job"
+    d.mkdir(parents=True)
+    (d / "status.json").write_text("{bad json", encoding="utf-8")
+    assert api.get("/api/jobs/corrupt-job").status_code == 500
