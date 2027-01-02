@@ -43,6 +43,7 @@ export function ViewerHost({ job, mode, active }: Props) {
   const [hover, setHover] = useState<Vec3 | null>(null)
   const [info, setInfo] = useState<SceneInfo | null>(null)
   const [hasConfidence, setHasConfidence] = useState<boolean>(true)
+  const [assetErrors, setAssetErrors] = useState<{ cloud?: string; mesh?: string }>({})
 
   // ViewerHost is keyed by job id upstream, so this runs once per job.
   useEffect(() => {
@@ -68,6 +69,10 @@ export function ViewerHost({ job, mode, active }: Props) {
   const scale = useMemo(() => scaleInfoFor(job, meta), [job, meta])
 
   const onReady = useCallback(() => setReady(true), [])
+  const onAssetError = useCallback((kind: 'cloud' | 'mesh', message: string) => {
+    setAssetErrors((prev) => ({ ...prev, [kind]: message }))
+    setReady(true)
+  }, [])
   const onHasConfidence = useCallback((has: boolean) => {
     setHasConfidence(has)
     if (!has) {
@@ -208,6 +213,7 @@ export function ViewerHost({ job, mode, active }: Props) {
                 onSceneInfo={onSceneInfo}
                 onReady={onReady}
                 onHasConfidence={onHasConfidence}
+                onAssetError={onAssetError}
               />
             </ErrorBoundary>
           )}
@@ -220,6 +226,13 @@ export function ViewerHost({ job, mode, active }: Props) {
             unitsLabel={scale.unitsLabel}
           />
         </div>
+
+        {(assetErrors.cloud || assetErrors.mesh) && (
+          <p className="mt-1 text-[12px] text-[#fde68a]">
+            {assetErrors.cloud && `Point cloud unavailable: ${assetErrors.cloud}. `}
+            {assetErrors.mesh && `Mesh unavailable: ${assetErrors.mesh}.`}
+          </p>
+        )}
 
         {mode === 'measure' && (
           <div className="max-h-56 w-full">

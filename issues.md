@@ -12,7 +12,7 @@ A static audit of the LogosCarto repository covering bugs, security gaps, geospa
 | :--- | :---: | :--- |
 | **Critical** | 5 (5 fixed) | C1–C5 fixed (downsampling crash, `cancel()` without Docker, `..` path check, unvalidated `rerun_from`, optional API key auth & rate limiting) |
 | **High** | 11 (11 fixed) | H1–H11 fixed (preset keyframe cap, ODM ENU mesh alignment, ODM validate metrics, no fake confidence colors, safe `scaleInfoFor` default, upload limit parity & early 413, strict JSON without `NaN`, SPA fallback, job deletion & disk-space check, stale artifact cleanup, backend-anchored relative paths) |
-| **Medium** | 14 (12 fixed) | M1–M12 fixed; M13–M14 remaining |
+| **Medium** | 14 (13 fixed) | M1–M13 fixed; M14 remaining |
 | **Low** | 10 | Missing `LICENSE` & CI, unpinned deps, large unsplit JS bundle, unused/stale files, minor doc drift and UI polish |
 
 ---
@@ -147,15 +147,9 @@ A static audit of the LogosCarto repository covering bugs, security gaps, geospa
 - **Where:** [client.ts](file:///c:/Users/WIN11/LogosCarto/frontend/src/api/client.ts#L140-L176), [mock.ts](file:///c:/Users/WIN11/LogosCarto/frontend/src/api/mock.ts), [MapPanel.tsx](file:///c:/Users/WIN11/LogosCarto/frontend/src/components/viewer/MapPanel.tsx#L84)
 - **Fix applied:** Dynamically imported `mock.ts` only when `USE_MOCKS` is true so production never bundles mocks or runs the ticker; preserved `input.engine` (driving `ODM_STAGE_NAMES` for ODM jobs); added `docker` to `MOCK_HEALTH`; fixed `mock-bad-telemetry` message, `faces` → `triangles`, and `YOLOv8x-seg` → `yolo11n-seg.pt`; provided a valid blob `trajectory.geojson` and guarded `content-type` in `MapPanel.tsx`.
 
-### M13. 3D viewer robustness and measurement accuracy edge cases
-- **Where:**
-  - [SceneCanvas.tsx](file:///c:/Users/WIN11/LogosCarto/frontend/src/components/viewer/SceneCanvas.tsx#L132) (`northRad` projects `(0,0,0)` and `(0,1,0)`, which flips 180° when the origin is behind the camera)
-  - [SceneCanvas.tsx](file:///c:/Users/WIN11/LogosCarto/frontend/src/components/viewer/SceneCanvas.tsx#L174-L175) (`Math.max(0.35, ...)` / `Math.max(0.3, ...)` yields oversized markers and sloppy raycast snapping on small unscaled or high-density scenes)
-  - [SceneCanvas.tsx](file:///c:/Users/WIN11/LogosCarto/frontend/src/components/viewer/SceneCanvas.tsx#L253-L269) (`memo` comparator omits `meta` and callbacks)
-  - [ViewerHost.tsx](file:///c:/Users/WIN11/LogosCarto/frontend/src/components/viewer/ViewerHost.tsx#L175-L195) (both `PointCloud` and `MeshModel` share one `ErrorBoundary`/`Suspense`, so a missing `web/mesh.ply` crashes the entire viewer instead of showing the point cloud)
-  - [MeasureLayer.tsx](file:///c:/Users/WIN11/LogosCarto/frontend/src/components/viewer/MeasureLayer.tsx#L19), [MeasureLayer.tsx](file:///c:/Users/WIN11/LogosCarto/frontend/src/components/viewer/MeasureLayer.tsx#L32) (`distanceFactor={220}` scales labels poorly on very small/large models; markers/lines still use `#22d3ee` cyan instead of the neutral monochrome palette)
-  - [measure.ts](file:///c:/Users/WIN11/LogosCarto/frontend/src/lib/measure.ts#L50-L60) (spherical tangent approximation instead of ellipsoidal WGS84; 2D planar polygon area only, no slope/3D area or self-intersection warning)
-- **Fix:** Separate error boundaries for cloud/mesh, compute compass heading from camera direction projected onto ENU XY, remove hard minimum floors on `markerRadius`/`pointThreshold`, and document/label 2D planar area.
+### M13. [FIXED] 3D viewer robustness and measurement accuracy edge cases
+- **Where:** [SceneCanvas.tsx](file:///c:/Users/WIN11/LogosCarto/frontend/src/components/viewer/SceneCanvas.tsx), [ViewerHost.tsx](file:///c:/Users/WIN11/LogosCarto/frontend/src/components/viewer/ViewerHost.tsx), [MeasureLayer.tsx](file:///c:/Users/WIN11/LogosCarto/frontend/src/components/viewer/MeasureLayer.tsx), [measure.ts](file:///c:/Users/WIN11/LogosCarto/frontend/src/lib/measure.ts)
+- **Fix applied:** Computed compass `northRad` from camera right/up basis (fixes 180° flip behind origin), removed oversized `0.35`/`0.3` floors on `markerRadius`/`pointThreshold`, included `meta` and callbacks in `SceneCanvas` `memo`, isolated `PointCloud` and `MeshModel` in separate `ErrorBoundary`/`Suspense` wrappers with non-fatal asset warnings, removed `distanceFactor={220}` and switched measurement markers to `#ededed`, and labeled area as 2D planar XY with self-intersection detection. *(Spherical tangent ENU approximation in `measure.ts` remains noted.)*
 
 ### M14. Single-threaded FIFO queue and missing UI controls for backend features
 - **Where:** [jobs.py](file:///c:/Users/WIN11/LogosCarto/backend/api/jobs.py#L86-L170), [main.py](file:///c:/Users/WIN11/LogosCarto/backend/api/main.py#L118-L126), [NewJob.tsx](file:///c:/Users/WIN11/LogosCarto/frontend/src/pages/NewJob.tsx)

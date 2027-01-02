@@ -48,6 +48,30 @@ function perimeterXY(pts: Vec3[]): number {
   return s
 }
 
+function segmentsIntersectXY(a: Vec3, b: Vec3, c: Vec3, d: Vec3): boolean {
+  const cross = (o: Vec3, p: Vec3, q: Vec3) =>
+    (p.x - o.x) * (q.y - o.y) - (p.y - o.y) * (q.x - o.x)
+  const d1 = cross(a, b, c)
+  const d2 = cross(a, b, d)
+  const d3 = cross(c, d, a)
+  const d4 = cross(c, d, b)
+  return d1 * d2 < 0 && d3 * d4 < 0
+}
+
+function hasSelfIntersectionXY(pts: Vec3[]): boolean {
+  const n = pts.length
+  if (n < 4) return false
+  for (let i = 0; i < n; i++) {
+    const a = pts[i]
+    const b = pts[(i + 1) % n]
+    for (let j = i + 2; j < n; j++) {
+      if (i === 0 && j === n - 1) continue
+      if (segmentsIntersectXY(a, b, pts[j], pts[(j + 1) % n])) return true
+    }
+  }
+  return false
+}
+
 export function enuToGeodetic(
   p: Vec3,
   origin: ViewerMeta['origin'],
@@ -110,11 +134,14 @@ export function buildMeasurement(
   } else if (tool === 'area') {
     const area = polygonAreaXY(points)
     detail = [
-      ['Area (XY)', `${area.toFixed(2)} ${u}²`],
+      ['Area (2D planar XY)', `${area.toFixed(2)} ${u}²`],
       ['Perimeter', val(perimeterXY(points))],
       ['Vertices', String(points.length)],
     ]
-    label = `Area ${area.toFixed(1)} ${u}²`
+    if (hasSelfIntersectionXY(points)) {
+      detail.push(['Warning', 'polygon edges self-intersect; area may be inaccurate'])
+    }
+    label = `Area ${area.toFixed(1)} ${u}² (2D)`
   } else {
     const p = points[0]
     detail = [['E / N / U', `${p.x.toFixed(2)}, ${p.y.toFixed(2)}, ${p.z.toFixed(2)} ${u}`]]

@@ -16,20 +16,20 @@ interface Props {
   markerRadius: number
 }
 
-const CYAN = '#22d3ee'
+const ACCENT = '#ededed'
 
 function Marker({ p, r }: { p: Vec3; r: number }) {
   return (
     <mesh position={[p.x, p.y, p.z]}>
       <sphereGeometry args={[r, 12, 12]} />
-      <meshBasicMaterial color={CYAN} depthTest={false} />
+      <meshBasicMaterial color={ACCENT} depthTest={false} />
     </mesh>
   )
 }
 
 function Label({ p, text }: { p: Vec3; text: string }) {
   return (
-    <Html position={[p.x, p.y, p.z]} center distanceFactor={220} zIndexRange={[10, 0]}>
+    <Html position={[p.x, p.y, p.z]} center zIndexRange={[10, 0]}>
       <div className="pointer-events-none whitespace-nowrap border border-[#555555] bg-[#181818]/95 px-1.5 py-0.5 font-mono text-[10px] text-[#ededed]">
         {text}
       </div>
@@ -48,7 +48,7 @@ function AreaFill({ pts }: { pts: Vec3[] }) {
     <mesh position={[0, 0, centroidXY(pts).z]}>
       <shapeGeometry args={[shape]} />
       <meshBasicMaterial
-        color={CYAN}
+        color={ACCENT}
         transparent
         opacity={0.15}
         side={THREE.DoubleSide}
@@ -87,7 +87,7 @@ function MeasureShape({
       {line.length >= 2 && (
         <Line
           points={line}
-          color={CYAN}
+          color={ACCENT}
           lineWidth={2}
           dashed={!closed}
           dashSize={r}
@@ -134,7 +134,7 @@ export function MeasureLayer({ measurements, draft, hover, markerRadius }: Props
         <mesh position={[hover.x, hover.y, hover.z]}>
           <ringGeometry args={[markerRadius * 1.6, markerRadius * 2.4, 20]} />
           <meshBasicMaterial
-            color={CYAN}
+            color={ACCENT}
             transparent
             opacity={0.9}
             side={THREE.DoubleSide}

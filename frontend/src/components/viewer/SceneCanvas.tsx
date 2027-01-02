@@ -5,6 +5,7 @@ import * as THREE from 'three'
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
 import type { ViewerMeta } from '../../api/types'
 import type { MeasureTool, Measurement, Vec3 } from '../../lib/measure'
+import { ErrorBoundary } from './ErrorBoundary'
 import { MeasureLayer } from './MeasureLayer'
 import { MeshModel } from './MeshModel'
 import { PointCloud } from './PointCloud'
@@ -32,6 +33,7 @@ interface Props {
   onSceneInfo: (info: SceneInfo) => void
   onReady: () => void
   onHasConfidence?: (has: boolean) => void
+  onAssetError?: (kind: 'cloud' | 'mesh', message: string) => void
 }
 
 function bboxMetrics(meta: ViewerMeta) {
@@ -113,8 +115,9 @@ function CameraController({
 function SceneInfoReporter({ onSceneInfo }: { onSceneInfo: (i: SceneInfo) => void }) {
   const last = useRef(0)
   const prev = useRef<SceneInfo>({ mppx: 0, northRad: 0 })
-  const a = useMemo(() => new THREE.Vector3(), [])
-  const b = useMemo(() => new THREE.Vector3(), [])
+  const right = useMemo(() => new THREE.Vector3(), [])
+  const up = useMemo(() => new THREE.Vector3(), [])
+  const north = useMemo(() => new THREE.Vector3(0, 1, 0), [])
 
   useFrame((state) => {
     const now = state.clock.elapsedTime
@@ -128,9 +131,11 @@ function SceneInfoReporter({ onSceneInfo }: { onSceneInfo: (i: SceneInfo) => voi
     const vfov = (cam.fov * Math.PI) / 180
     const mppx = (2 * Math.tan(vfov / 2) * dist) / state.size.height
 
-    a.set(0, 0, 0).project(cam)
-    b.set(0, 1, 0).project(cam)
-    const northRad = Math.atan2(b.x - a.x, -(b.y - a.y))
+    // Project world North (+Y) onto the camera's screen-right / screen-up basis
+    // so the compass never flips 180 deg when the world origin is behind the camera.
+    right.set(1, 0, 0).applyQuaternion(cam.quaternion)
+    up.set(0, 1, 0).applyQuaternion(cam.quaternion)
+    const northRad = Math.atan2(north.dot(right), north.dot(up))
 
     if (
       Math.abs(mppx - prev.current.mppx) > mppx * 0.05 ||
@@ -159,6 +164,7 @@ function SceneCanvasComponent({
   onSceneInfo,
   onReady,
   onHasConfidence,
+  onAssetError,
 }: Props) {
   const { center, diag } = useMemo(() => bboxMetrics(meta), [meta])
 
@@ -173,8 +179,11 @@ function SceneCanvasComponent({
     [center.x, center.y, center.z],
   )
 
-  const markerRadius = Math.max(0.35, diag * 0.004)
-  const pointThreshold = Math.max(0.3, 2 * meta.median_spacing_m)
+  const markerRadius = Math.max(0.005, diag * 0.004)
+  const pointThreshold = Math.min(
+    Math.max(0.005, diag * 0.02),
+    Math.max(0.005, 2 * (meta.median_spacing_m || 0.02)),
+  )
 
   const meshVisible = view.display !== 'cloud'
   const cloudVisible = view.display !== 'mesh'
@@ -220,28 +229,34 @@ function SceneCanvasComponent({
         }}
       />
 
-      <Suspense fallback={null}>
-        <PointCloud
-          url={cloudUrl}
-          colorMode={view.colorMode}
-          size={view.pointSize}
-          visible={cloudVisible}
-          pickable={cloudPickable}
-          onPick={onPick}
-          onHover={onHover}
-          onReady={onReady}
-          onHasConfidence={onHasConfidence}
-        />
-        <MeshModel
-          url={meshUrl}
-          colorMode={view.colorMode}
-          visible={meshVisible}
-          pickable={meshPickable}
-          onPick={onPick}
-          onHover={onHover}
-          onReady={onReady}
-        />
-      </Suspense>
+      <ErrorBoundary onError={(msg) => onAssetError?.('cloud', msg)}>
+        <Suspense fallback={null}>
+          <PointCloud
+            url={cloudUrl}
+            colorMode={view.colorMode}
+            size={view.pointSize}
+            visible={cloudVisible}
+            pickable={cloudPickable}
+            onPick={onPick}
+            onHover={onHover}
+            onReady={onReady}
+            onHasConfidence={onHasConfidence}
+          />
+        </Suspense>
+      </ErrorBoundary>
+      <ErrorBoundary onError={(msg) => onAssetError?.('mesh', msg)}>
+        <Suspense fallback={null}>
+          <MeshModel
+            url={meshUrl}
+            colorMode={view.colorMode}
+            visible={meshVisible}
+            pickable={meshPickable}
+            onPick={onPick}
+            onHover={onHover}
+            onReady={onReady}
+          />
+        </Suspense>
+      </ErrorBoundary>
 
       <Trajectory
         points={meta.trajectory_enu}
@@ -261,6 +276,7 @@ function SceneCanvasComponent({
 
 export const SceneCanvas = memo(SceneCanvasComponent, (prev, next) => {
   return (
+    prev.meta === next.meta &&
     prev.cloudUrl === next.cloudUrl &&
     prev.meshUrl === next.meshUrl &&
     prev.active === next.active &&
@@ -269,6 +285,12 @@ export const SceneCanvas = memo(SceneCanvasComponent, (prev, next) => {
     prev.draft === next.draft &&
     prev.measurements === next.measurements &&
     prev.cameraPreset === next.cameraPreset &&
+    prev.onPick === next.onPick &&
+    prev.onHover === next.onHover &&
+    prev.onSceneInfo === next.onSceneInfo &&
+    prev.onReady === next.onReady &&
+    prev.onHasConfidence === next.onHasConfidence &&
+    prev.onAssetError === next.onAssetError &&
     prev.view.display === next.view.display &&
     prev.view.colorMode === next.view.colorMode &&
     prev.view.pointSize === next.view.pointSize &&
