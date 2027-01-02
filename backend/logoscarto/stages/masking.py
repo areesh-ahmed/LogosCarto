@@ -104,6 +104,24 @@ def _grid(thumbs: list[np.ndarray], out_path: Path) -> None:
     cv2.imwrite(str(out_path), sheet)
 
 
+def _grow_ignore_mask(mask: np.ndarray, dpx: int) -> np.ndarray:
+    """Grow 0 (ignore) regions by ~``dpx`` pixels. Downscales large (>1024px)
+    masks so 4K frames don't spend seconds running a huge CPU erosion kernel."""
+    h, w = mask.shape[:2]
+    long_side = max(h, w)
+    if long_side <= 1024:
+        ker = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (dpx * 2 + 1, dpx * 2 + 1))
+        return cv2.erode(mask, ker)
+    scale = 1024.0 / long_side
+    sw, sh = max(1, round(w * scale)), max(1, round(h * scale))
+    sdpx = max(1, round(dpx * scale))
+    small = cv2.resize(mask, (sw, sh), interpolation=cv2.INTER_NEAREST)
+    ker = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (sdpx * 2 + 1, sdpx * 2 + 1))
+    small = cv2.erode(small, ker)
+    grown = cv2.resize(small, (w, h), interpolation=cv2.INTER_NEAREST)
+    return cv2.bitwise_and(mask, grown)
+
+
 def _overlay_sheet(pool, frames_dir: Path, masks_dir: Path, report_dir: Path) -> None:
     pool = sorted(pool, key=lambda pn: -pn[0])[:12]
     thumbs = []
@@ -149,50 +167,53 @@ def run(ctx: "StageContext") -> dict:
     if device == "cpu":
         ctx.warn("masking is running on CPU — expect this stage to be slow")
 
-    imgs = []
-    for nm in names:
-        im = cv2.imread(str(paths.frames / nm))
-        if im is None:
-            raise ValueError(f"masking: cannot read keyframe {nm}")
-        imgs.append(im)
-
-    t_inf = time.time()
-    dets_per_frame = seg.predict(imgs)
-    infer_s = time.time() - t_inf
-    if len(dets_per_frame) != len(names):
-        raise ValueError("masking: segmenter returned wrong number of results")
-
     dets_by_class: dict[str, int] = {}
     masked_pcts: list[float] = []
     overlay_pool: list[tuple[float, str]] = []
     frames_with_dets = 0
     over_warn = 0
     over_total = 0
+    infer_s = 0.0
+    batch_size = max(1, int(mcfg.batch))
 
-    for nm, im, dets in zip(names, imgs, dets_per_frame):
-        h, w = im.shape[:2]
-        dpx = max(5, round(mcfg.dilate_frac * max(h, w)))
-        mask = np.full((h, w), 255, np.uint8)
-        for d in dets:
-            pts = np.round(d.poly).astype(np.int32).reshape(-1, 1, 2)
-            cv2.fillPoly(mask, [pts], 0)
-            key = _COCO.get(d.cls, str(d.cls))
-            dets_by_class[key] = dets_by_class.get(key, 0) + 1
-        if dets:
-            frames_with_dets += 1
-        if (mask == 0).any():
-            ker = np.ones((dpx * 2 + 1, dpx * 2 + 1), np.uint8)
-            mask = cv2.erode(mask, ker)          # grow the 0 (ignore) region
-        cv2.imwrite(str(paths.masks / f"{nm}.png"), mask)
+    for start in range(0, len(names), batch_size):
+        chunk_names = names[start:start + batch_size]
+        chunk_imgs = []
+        for nm in chunk_names:
+            im = cv2.imread(str(paths.frames / nm))
+            if im is None:
+                raise ValueError(f"masking: cannot read keyframe {nm}")
+            chunk_imgs.append(im)
 
-        pct = float(np.count_nonzero(mask == 0)) / (h * w)
-        masked_pcts.append(pct)
-        overlay_pool.append((pct, nm))
-        if pct > mcfg.max_masked_warn:
-            over_total += 1
-            if over_warn < 5:
-                ctx.warn(f"{nm}: {pct:.0%} of the frame masked (> {mcfg.max_masked_warn:.0%})")
-                over_warn += 1
+        t_inf = time.time()
+        dets_per_frame = seg.predict(chunk_imgs)
+        infer_s += time.time() - t_inf
+        if len(dets_per_frame) != len(chunk_names):
+            raise ValueError("masking: segmenter returned wrong number of results")
+
+        for nm, im, dets in zip(chunk_names, chunk_imgs, dets_per_frame):
+            h, w = im.shape[:2]
+            dpx = max(5, round(mcfg.dilate_frac * max(h, w)))
+            mask = np.full((h, w), 255, np.uint8)
+            for d in dets:
+                pts = np.round(d.poly).astype(np.int32).reshape(-1, 1, 2)
+                cv2.fillPoly(mask, [pts], 0)
+                key = _COCO.get(d.cls, str(d.cls))
+                dets_by_class[key] = dets_by_class.get(key, 0) + 1
+            if dets:
+                frames_with_dets += 1
+            if (mask == 0).any():
+                mask = _grow_ignore_mask(mask, dpx)
+            cv2.imwrite(str(paths.masks / f"{nm}.png"), mask)
+
+            pct = float(np.count_nonzero(mask == 0)) / (h * w)
+            masked_pcts.append(pct)
+            overlay_pool.append((pct, nm))
+            if pct > mcfg.max_masked_warn:
+                over_total += 1
+                if over_warn < 5:
+                    ctx.warn(f"{nm}: {pct:.0%} of the frame masked (> {mcfg.max_masked_warn:.0%})")
+                    over_warn += 1
     if over_total > over_warn:
         ctx.warn(f"{over_total} frames exceeded {mcfg.max_masked_warn:.0%} masked "
                  f"(first {over_warn} listed above)")

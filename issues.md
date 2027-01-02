@@ -12,7 +12,7 @@ A static audit of the LogosCarto repository covering bugs, security gaps, geospa
 | :--- | :---: | :--- |
 | **Critical** | 5 (5 fixed) | C1–C5 fixed (downsampling crash, `cancel()` without Docker, `..` path check, unvalidated `rerun_from`, optional API key auth & rate limiting) |
 | **High** | 11 (11 fixed) | H1–H11 fixed (preset keyframe cap, ODM ENU mesh alignment, ODM validate metrics, no fake confidence colors, safe `scaleInfoFor` default, upload limit parity & early 413, strict JSON without `NaN`, SPA fallback, job deletion & disk-space check, stale artifact cleanup, backend-anchored relative paths) |
-| **Medium** | 14 (1 fixed) | M1 fixed; M2–M14 remaining |
+| **Medium** | 14 (3 fixed) | M1–M3 fixed; M4–M14 remaining |
 | **Low** | 10 | Missing `LICENSE` & CI, unpinned deps, large unsplit JS bundle, unused/stale files, minor doc drift and UI polish |
 
 ---
@@ -107,11 +107,9 @@ A static audit of the LogosCarto repository covering bugs, security gaps, geospa
 - **Where:** [jobs.py](file:///c:/Users/WIN11/LogosCarto/backend/api/jobs.py#L72-L90), [pipeline.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/pipeline.py#L102-L170)
 - **Fix applied:** Replaced fixed `.tmp` filenames with `tempfile.mkstemp()` + cleanup on error in both `jobs.write_status()` and `pipeline._atomic_write_json()`, and added a portable non-blocking `_job_lock()` (`msvcrt` / `fcntl`) on `<job_dir>/.job.lock` around `run_job()`. Added regression test in `test_pipeline.py`.
 
-### M3. `masking` stage loads all full-res keyframes into RAM and uses huge CPU erosion kernels
-- **Where:** [masking.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/stages/masking.py#L152-L185)
-- **Cause:** All keyframes (up to 600 × 4K images ≈ 15 GB uncompressed) are buffered in `imgs = []` before inference, and `cv2.erode` runs with kernel width `2 * round(0.01 * 3840) + 1 = 77×77` on CPU per frame.
-- **Impact:** OOM crashes on 4K `accurate` jobs and severe CPU slowdowns.
-- **Fix:** Read and infer in batches (`mcfg.batch`), and dilate the mask at a downscaled resolution (or with a separable/elliptical morphological pass).
+### M3. [FIXED] `masking` stage loads all full-res keyframes into RAM and uses huge CPU erosion kernels
+- **Where:** [masking.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/stages/masking.py#L106-L120), [masking.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/stages/masking.py#L168-L214)
+- **Fix applied:** Streamed frame loading and inference in batches of `mcfg.batch` instead of buffering all keyframes in RAM, and added `_grow_ignore_mask()` which erodes large (>1024 px) masks at downscaled resolution using an elliptical kernel and bitwise-ANDs with the original mask.
 
 ### M4. Missing LAZ decompression dependency (`lazrs` / `laszip`)
 - **Where:** [normalize.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/engines/normalize.py#L168), [requirements.txt](file:///c:/Users/WIN11/LogosCarto/backend/requirements.txt)
