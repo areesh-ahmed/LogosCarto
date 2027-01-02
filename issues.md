@@ -119,10 +119,9 @@ A static audit of the LogosCarto repository covering bugs, security gaps, geospa
 - **Where:** [normalize.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/engines/normalize.py#L430-L570)
 - **Fix applied:** Added `_load_odm_registered_shots()` (from `opensfm/reconstruction.json`) and `_load_odm_stats()` (from `odm_report/stats.json`). `normalize_trajectory()` now sets `inlier` truthfully (defaulting to `False` if shot list is unavailable), writes `georef/cameras_enu.csv` and `georef/residuals.csv`, and surfaces `registered_pct` and `odm_stats` in stage metrics. Added regression test in `test_odm.py`.
 
-### M6. Unbounded grid allocation in `heightfield_mesh()` and `_rasterise()`
-- **Where:** [mesh.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/stages/mesh.py#L118-L120), [export.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/stages/export.py#L101-L106)
-- **Impact:** A single noisy outlier point kilometres away with a small `cell` size produces an enormous `nx × ny` NumPy array, causing OOM crashes.
-- **Fix:** Filter extreme spatial outliers (or enforce a maximum raster dimension with a warning and coarser `cell`).
+### M6. [FIXED] Unbounded grid allocation in `heightfield_mesh()` and `_rasterise()`
+- **Where:** [mesh.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/stages/mesh.py#L112-L133), [export.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/stages/export.py#L97-L120)
+- **Fix applied:** Added `MAX_GRID_DIM = 4096` / `MAX_RASTER_DIM = 4096` caps, empty-input guards, and automatic `cell` coarsening + index clipping so stray outlier points cannot trigger OOM allocations. Added regression test in `test_export.py`.
 
 ### M7. Blocking Docker subprocess calls in `/api/health` and missing timeout in `odm_engine`
 - **Where:** [main.py](file:///c:/Users/WIN11/LogosCarto/backend/api/main.py#L92-L114), [odm_preflight.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/engines/odm_preflight.py#L35-L60), [odm_engine.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/engines/odm_engine.py#L268-L274)

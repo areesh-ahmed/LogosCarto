@@ -107,15 +107,29 @@ def _decimate(mesh, target: int, dense_xyz: np.ndarray, dense_rgb: np.ndarray):
 # --------------------------------------------------------------------------- #
 # height-field fallback (NumPy only)
 # --------------------------------------------------------------------------- #
-def heightfield_mesh(xyz: np.ndarray, rgb: np.ndarray, cell: float):
+MAX_GRID_DIM = 4096
+
+
+def heightfield_mesh(xyz: np.ndarray, rgb: np.ndarray, cell: float, max_dim: int = MAX_GRID_DIM):
     """Grid the cloud: per-cell max-z + mean rgb, fill holes <= 2 cells, two
     triangles per fully-valid 2x2 quad. Returns a trimesh.Trimesh."""
     import trimesh
 
     xyz = np.asarray(xyz, float)
     rgb = np.asarray(rgb, float)
+    if len(xyz) == 0:
+        return trimesh.Trimesh(vertices=np.zeros((0, 3)), faces=np.zeros((0, 3), np.int64), process=False)
+    cell = float(cell)
+    if cell <= 0 or not np.isfinite(cell):
+        cell = 0.1
     org = xyz[:, :2].min(axis=0)
+    span = xyz[:, :2].max(axis=0) - org
+    max_span = float(max(span[0], span[1]))
+    if max_span / cell >= max_dim - 1:
+        cell = max_span / float(max_dim - 2)
     ij = np.floor((xyz[:, :2] - org) / cell).astype(int)
+    ij[:, 0] = np.clip(ij[:, 0], 0, max_dim - 1)
+    ij[:, 1] = np.clip(ij[:, 1], 0, max_dim - 1)
     nx, ny = int(ij[:, 0].max()) + 1, int(ij[:, 1].max()) + 1
 
     z = np.full((nx, ny), -np.inf)

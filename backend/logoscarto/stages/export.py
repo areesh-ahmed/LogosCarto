@@ -97,11 +97,30 @@ def _write_las(path: Path, e, n, z, rgb, epsg: int | None) -> None:
     las.write(str(path))
 
 
-def _rasterise(e, n, z, rgb, cell: float):
-    """UTM grid: per-cell max-Z (float32, nodata -9999) and mean-RGB (uint8)."""
+MAX_RASTER_DIM = 4096
+
+
+def _rasterise(e, n, z, rgb, cell: float, max_dim: int = MAX_RASTER_DIM):
+    """UTM grid: per-cell max-Z (float32, nodata -9999) and mean-RGB (uint8).
+
+    Automatically coarsens ``cell`` so neither axis exceeds ``max_dim`` and
+    extreme outlier points cannot trigger an OOM allocation.
+    """
+    e = np.asarray(e, float)
+    n = np.asarray(n, float)
+    if len(e) == 0:
+        return np.full((1, 1), -9999.0, np.float32), np.zeros((1, 1, 3), np.uint8), 0.0, 0.0
+    cell = float(cell)
+    if cell <= 0 or not np.isfinite(cell):
+        cell = 1.0
     e0, n1 = float(np.min(e)), float(np.max(n))               # NW corner
-    col = np.floor((e - e0) / cell).astype(int)
-    row = np.floor((n1 - n) / cell).astype(int)
+    span_e = float(np.max(e)) - e0
+    span_n = n1 - float(np.min(n))
+    max_span = max(span_e, span_n)
+    if max_span / cell >= max_dim - 1:
+        cell = max_span / float(max_dim - 2)
+    col = np.clip(np.floor((e - e0) / cell).astype(int), 0, max_dim - 1)
+    row = np.clip(np.floor((n1 - n) / cell).astype(int), 0, max_dim - 1)
     w = int(col.max()) + 1
     h = int(row.max()) + 1
 
@@ -230,6 +249,15 @@ def run(ctx: "StageContext") -> dict:
         from rasterio.fill import fillnodata
 
         e, n, ell = _enu_to_utm(xyz[:, 0], xyz[:, 1], xyz[:, 2], origin)
+        if len(e):
+            max_span = max(float(np.max(e) - np.min(e)), float(np.max(n) - np.min(n)))
+            if max_span / cell >= MAX_RASTER_DIM - 1:
+                new_cell = max_span / float(MAX_RASTER_DIM - 2)
+                ctx.warn(
+                    f"DSM extent {max_span:.0f} m exceeds grid cap at {cell:.2f} m/px; "
+                    f"coarsening cell to {new_cell:.2f} m/px"
+                )
+                cell = new_cell
         dsm, color, e0, n1 = _rasterise(e, n, ell, rgb, cell)
         dsm_filled = fillnodata(dsm.copy(), mask=(dsm != -9999.0).astype(np.uint8),
                                 max_search_distance=3)

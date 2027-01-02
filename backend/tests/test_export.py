@@ -91,6 +91,16 @@ def test_rasterise_max_z_and_mean_rgb():
     assert tuple(color[0, 0]) == (50, 50, 50)                # mean of 0 and 100
 
 
+def test_rasterise_caps_grid_dimensions_on_outlier():
+    e = np.array([0.0, 1_000_000.0])
+    n = np.array([0.0, 1_000_000.0])
+    z = np.array([1.0, 2.0])
+    rgb = np.array([[10, 20, 30], [40, 50, 60]], np.uint8)
+    dsm, color, _, _ = _rasterise(e, n, z, rgb, cell=0.1, max_dim=128)
+    assert dsm.shape[0] <= 128 and dsm.shape[1] <= 128
+    assert color.shape[:2] == dsm.shape
+
+
 # --------------------------------------------------------------------------- #
 def _write_export_job(tmp_path, *, georeferenced, n_pts=200, n_cams=5):
     paths = JobPaths.for_job(tmp_path / "job").ensure()
