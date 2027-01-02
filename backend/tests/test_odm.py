@@ -804,3 +804,45 @@ def test_odm_normalize_mesh_aligns_with_enu_pointcloud(tmp_path):
     assert np.linalg.norm(mesh_center) < 5.0
 
 
+def test_odm_normalize_uses_opensfm_registered_shots_and_writes_cameras(tmp_path):
+    """M5: trajectory inliers and registered_pct reflect reconstruction.json."""
+    from logoscarto.engines.normalize import normalize_stage_run
+
+    paths = JobPaths.for_job(tmp_path / "job").ensure()
+    odm_dir = paths.root / "odm"
+    (odm_dir / "opensfm").mkdir(parents=True)
+    (odm_dir / "odm_report").mkdir(parents=True)
+
+    with open(paths.frames_csv, "w", newline="", encoding="utf-8") as fh:
+        fh.write("name,t,lat,lon,alt,sharpness\n")
+        fh.write("f_0.jpg,0.0,18.5204,73.8567,560.0,100\n")
+        fh.write("f_1.jpg,1.0,18.5205,73.8568,560.0,100\n")
+
+    (odm_dir / "opensfm" / "reconstruction.json").write_text(
+        json.dumps([{"shots": {"f_0.jpg": {}}}]), encoding="utf-8"
+    )
+    (odm_dir / "odm_report" / "stats.json").write_text(
+        json.dumps({"processing_statistics": {"area": 100.0}}), encoding="utf-8"
+    )
+
+    ctx = StageContext(
+        job_id="test-shots",
+        paths=paths,
+        cfg=JobConfig(engine="odm"),
+        preset=JobConfig().resolved_preset,
+        log=MagicMock(),
+        warnings=[],
+        persist_status=lambda: None,
+    )
+    metrics = normalize_stage_run(ctx)
+    assert metrics["registered_pct"] == 50.0
+    assert metrics["odm_stats"]["processing_statistics"]["area"] == 100.0
+    assert paths.georef_cameras.exists()
+    assert paths.georef_residuals.exists()
+
+    traj = json.loads((paths.outputs / "trajectory.geojson").read_text(encoding="utf-8"))
+    pts = [f["properties"] for f in traj["features"] if f["geometry"]["type"] == "Point"]
+    by_name = {p["name"]: p["inlier"] for p in pts}
+    assert by_name == {"f_0.jpg": True, "f_1.jpg": False}
+
+

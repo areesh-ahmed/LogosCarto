@@ -429,10 +429,51 @@ def normalize_rasters(odm_dir: Path, paths, log) -> tuple[bool, bool]:
     return has_dsm, has_ortho
 
 
-def normalize_trajectory(paths, origin: Optional[dict]) -> list[list[float]]:
-    """Build outputs/trajectory.geojson from LogosCarto frames.csv if GPS is present."""
+def _load_odm_registered_shots(odm_dir: Path) -> Optional[set[str]]:
+    """Return the set of registered shot filenames from OpenSfM reconstruction.json."""
+    recon_path = odm_dir / "opensfm" / "reconstruction.json"
+    if not recon_path.exists():
+        return None
+    try:
+        data = json.loads(recon_path.read_text(encoding="utf-8"))
+        if not isinstance(data, list):
+            return None
+        names: set[str] = set()
+        for entry in data:
+            shots = entry.get("shots") if isinstance(entry, dict) else None
+            if isinstance(shots, dict):
+                names.update(str(k) for k in shots.keys())
+        return names
+    except (OSError, json.JSONDecodeError, TypeError):
+        return None
+
+
+def _load_odm_stats(odm_dir: Path) -> Optional[dict]:
+    """Load ODM's odm_report/stats.json summary if present."""
+    stats_path = odm_dir / "odm_report" / "stats.json"
+    if not stats_path.exists():
+        return None
+    try:
+        data = json.loads(stats_path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else None
+    except (OSError, json.JSONDecodeError):
+        return None
+
+
+def normalize_trajectory(
+    paths,
+    origin: Optional[dict],
+    registered_shots: Optional[set[str]] = None,
+) -> list[list[float]]:
+    """Build outputs/trajectory.geojson and georef/cameras_enu.csv from frames.csv.
+
+    Uses OpenSfM's ``reconstruction.json`` shot list (when available) to mark
+    registered frames honestly instead of hardcoding ``inlier=True``.
+    """
     feats = []
     cams_enu = []
+    cam_rows: list[str] = ["name,registered,E,N,U,qw,qx,qy,qz"]
+    res_rows: list[str] = ["name,dE,dN,dU,inlier"]
 
     has_gps = origin is not None and origin.get("lat") is not None and origin.get("lon") is not None
 
@@ -467,17 +508,26 @@ def normalize_trajectory(paths, origin: Optional[dict]) -> list[list[float]]:
             E, N, U = geo.wgs84_to_enu(lats, lons, alts, origin)
 
             for (name, _la, _lo, _al, t), pt, e, n, u in zip(rows, coords_ll, E, N, U):
+                is_reg = (name in registered_shots) if registered_shots is not None else False
                 feats.append({
                     "type": "Feature",
-                    "properties": {"name": name, "t": t, "inlier": True},
+                    "properties": {"name": name, "t": t, "inlier": is_reg},
                     "geometry": {"type": "Point", "coordinates": pt},
                 })
                 cams_enu.append([round(float(e), 3), round(float(n), 3), round(float(u), 3)])
+                cam_rows.append(
+                    f"{name},{1 if is_reg else 0},{float(e):.6f},{float(n):.6f},{float(u):.6f},1,0,0,0"
+                )
+                res_rows.append(f"{name},,, ,{1 if is_reg else 0}".replace(" ", ""))
 
     (paths.outputs / "trajectory.geojson").write_text(
         json.dumps({"type": "FeatureCollection", "features": feats}, indent=2),
         encoding="utf-8",
     )
+    if len(cam_rows) > 1:
+        paths.georef.mkdir(parents=True, exist_ok=True)
+        paths.georef_cameras.write_text("\n".join(cam_rows) + "\n", encoding="utf-8")
+        paths.georef_residuals.write_text("\n".join(res_rows) + "\n", encoding="utf-8")
     return cams_enu
 
 
@@ -503,12 +553,22 @@ def normalize_stage_run(ctx: StageContext) -> dict:
         ctx.log.info("No GPS telemetry present: maintaining unscaled local Cartesian coordinates")
 
     las_epsg = _resolve_odm_epsg(odm_dir, origin) if is_georef else None
+    registered_shots = _load_odm_registered_shots(odm_dir)
+    odm_stats = _load_odm_stats(odm_dir)
     points_cnt, bbox, med_sp = normalize_pointcloud(odm_dir, paths, origin, ctx.log)
     tris_cnt, verts_cnt, mesh_bounds = normalize_mesh(
         odm_dir, paths, ctx.log, origin=origin, las_epsg=las_epsg
     )
     has_dsm, has_ortho = normalize_rasters(odm_dir, paths, ctx.log)
-    cams_enu = normalize_trajectory(paths, origin)
+    cams_enu = normalize_trajectory(paths, origin, registered_shots=registered_shots)
+
+    registered_pct = None
+    if registered_shots is not None and paths.frames_csv.exists():
+        with open(paths.frames_csv, newline="", encoding="utf-8") as fh:
+            all_names = [r["name"] for r in csv.DictReader(fh) if r.get("name")]
+        if all_names:
+            reg_count = sum(1 for nm in all_names if nm in registered_shots)
+            registered_pct = round(100.0 * reg_count / len(all_names), 2)
 
     # Use cloud bbox or mesh bounds for camera framing
     if bbox is None and mesh_bounds is not None:
@@ -570,5 +630,7 @@ def normalize_stage_run(ctx: StageContext) -> dict:
         "vertices": verts_cnt,
         "has_dsm": has_dsm,
         "has_ortho": has_ortho,
+        "registered_pct": registered_pct,
+        "odm_stats": odm_stats,
         "origin": origin,
     }

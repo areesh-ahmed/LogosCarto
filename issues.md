@@ -12,7 +12,7 @@ A static audit of the LogosCarto repository covering bugs, security gaps, geospa
 | :--- | :---: | :--- |
 | **Critical** | 5 (5 fixed) | C1–C5 fixed (downsampling crash, `cancel()` without Docker, `..` path check, unvalidated `rerun_from`, optional API key auth & rate limiting) |
 | **High** | 11 (11 fixed) | H1–H11 fixed (preset keyframe cap, ODM ENU mesh alignment, ODM validate metrics, no fake confidence colors, safe `scaleInfoFor` default, upload limit parity & early 413, strict JSON without `NaN`, SPA fallback, job deletion & disk-space check, stale artifact cleanup, backend-anchored relative paths) |
-| **Medium** | 14 (3 fixed) | M1–M3 fixed; M4–M14 remaining |
+| **Medium** | 14 (5 fixed) | M1–M5 fixed; M6–M14 remaining |
 | **Low** | 10 | Missing `LICENSE` & CI, unpinned deps, large unsplit JS bundle, unused/stale files, minor doc drift and UI polish |
 
 ---
@@ -115,11 +115,9 @@ A static audit of the LogosCarto repository covering bugs, security gaps, geospa
 - **Where:** [requirements.txt](file:///c:/Users/WIN11/LogosCarto/backend/requirements.txt#L28)
 - **Fix applied:** Changed `laspy` to `laspy[lazrs]` so `odm_georeferenced_model.laz` can be decompressed cleanly during ODM normalization.
 
-### M5. ODM `normalize` lacks real accuracy metrics, camera poses, and `inlier` flags
-- **Where:** [normalize.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/engines/normalize.py#L365), [normalize.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/engines/normalize.py#L433-L443)
-- **Cause:** `normalize_trajectory()` hardcodes `"inlier": True` for every frame (even dropped/unregistered ones), `transform.json` is an identity matrix, and neither `cameras_enu.csv` nor `residuals.csv` is written.
-- **Impact:** ODM jobs falsely show 100% camera inliers on the map and lack RMSE/hold-out validation metrics; `scripts/inspect_cloud.py` reports `height_above_ground n/a`.
-- **Fix:** Extract registered poses/stats from ODM's `opensfm/reconstruction.json` and `odm_report/stats.json`.
+### M5. [FIXED] ODM `normalize` lacks real accuracy metrics, camera poses, and `inlier` flags
+- **Where:** [normalize.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/engines/normalize.py#L430-L570)
+- **Fix applied:** Added `_load_odm_registered_shots()` (from `opensfm/reconstruction.json`) and `_load_odm_stats()` (from `odm_report/stats.json`). `normalize_trajectory()` now sets `inlier` truthfully (defaulting to `False` if shot list is unavailable), writes `georef/cameras_enu.csv` and `georef/residuals.csv`, and surfaces `registered_pct` and `odm_stats` in stage metrics. Added regression test in `test_odm.py`.
 
 ### M6. Unbounded grid allocation in `heightfield_mesh()` and `_rasterise()`
 - **Where:** [mesh.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/stages/mesh.py#L118-L120), [export.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/stages/export.py#L101-L106)
