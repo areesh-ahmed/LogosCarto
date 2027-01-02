@@ -102,7 +102,14 @@ const realApi: Api = {
             reject(new ApiError(xhr.status, 'malformed job response'))
           }
         } else {
-          reject(new ApiError(xhr.status, xhr.statusText || 'upload failed'))
+          let detail = xhr.statusText || 'upload failed'
+          try {
+            const body = JSON.parse(xhr.responseText) as { detail?: string }
+            if (body?.detail) detail = body.detail
+          } catch {
+            // non-JSON error body
+          }
+          reject(new ApiError(xhr.status, detail))
         }
       }
       xhr.onerror = () => reject(new ApiError(0, 'network error during upload'))

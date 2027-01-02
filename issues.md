@@ -12,7 +12,7 @@ A static audit of the LogosCarto repository covering bugs, security gaps, geospa
 | :--- | :---: | :--- |
 | **Critical** | 5 (5 fixed) | C1–C5 fixed (downsampling crash, `cancel()` without Docker, `..` path check, unvalidated `rerun_from`, optional API key auth & rate limiting) |
 | **High** | 11 (11 fixed) | H1–H11 fixed (preset keyframe cap, ODM ENU mesh alignment, ODM validate metrics, no fake confidence colors, safe `scaleInfoFor` default, upload limit parity & early 413, strict JSON without `NaN`, SPA fallback, job deletion & disk-space check, stale artifact cleanup, backend-anchored relative paths) |
-| **Medium** | 14 (10 fixed) | M1–M10 fixed; M11–M14 remaining |
+| **Medium** | 14 (11 fixed) | M1–M11 fixed; M12–M14 remaining |
 | **Low** | 10 | Missing `LICENSE` & CI, unpinned deps, large unsplit JS bundle, unused/stale files, minor doc drift and UI polish |
 
 ---
@@ -139,11 +139,9 @@ A static audit of the LogosCarto repository covering bugs, security gaps, geospa
 - **Where:** [config.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/config.py#L40), [main.py](file:///c:/Users/WIN11/LogosCarto/backend/api/main.py#L130-L135)
 - **Fix applied:** Added `LOGOSCARTO_CORS_ORIGINS` (comma-separated, default `http://localhost:5173,http://127.0.0.1:5173`) and wired it into `CORSMiddleware`.
 
-### M11. Frontend API error handling drops FastAPI `detail` messages on uploads
-- **Where:** [client.ts](file:///c:/Users/WIN11/LogosCarto/frontend/src/api/client.ts#L91-L97)
-- **Cause:** `xhr.onload` rejects with `xhr.statusText` instead of parsing `JSON.parse(xhr.responseText).detail`.
-- **Impact:** Upload validation errors (400/413) show blank or generic messages in HTTP/2 or proxy setups.
-- **Fix:** Parse `{ detail }` from `xhr.responseText` inside a `try/catch` before falling back to `statusText`.
+### M11. [FIXED] Frontend API error handling drops FastAPI `detail` messages on uploads
+- **Where:** [client.ts](file:///c:/Users/WIN11/LogosCarto/frontend/src/api/client.ts#L98-L108)
+- **Fix applied:** Parsed `{ detail }` from `xhr.responseText` inside a `try/catch` before falling back to `xhr.statusText` or `'upload failed'`.
 
 ### M12. Mock backend diverges from real backend behavior
 - **Where:** [mock.ts](file:///c:/Users/WIN11/LogosCarto/frontend/src/api/mock.ts#L67), [mock.ts](file:///c:/Users/WIN11/LogosCarto/frontend/src/api/mock.ts#L195), [mock.ts](file:///c:/Users/WIN11/LogosCarto/frontend/src/api/mock.ts#L266), [mock.ts](file:///c:/Users/WIN11/LogosCarto/frontend/src/api/mock.ts#L275), [mock.ts](file:///c:/Users/WIN11/LogosCarto/frontend/src/api/mock.ts#L438-L469)
