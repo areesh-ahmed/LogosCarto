@@ -6,7 +6,6 @@ import type {
   JobStatus,
   ViewerMeta,
 } from './types'
-import { mockApi } from './mock'
 
 export interface Api {
   getHealth(): Promise<HealthInfo>
@@ -166,4 +165,37 @@ const realApi: Api = {
 // always surface as UI errors instead of silently swapping data sources.
 export const USE_MOCKS = import.meta.env.VITE_USE_MOCKS === '1'
 
-export const api: Api = USE_MOCKS ? mockApi : realApi
+// Lazily load mock.ts only in mock mode so production builds neither bundle
+// mock data nor start the mock ticker interval.
+let _loadedMock: Api | null = null
+let _mockApiP: Promise<Api> | null = null
+function loadMockApi(): Promise<Api> {
+  _mockApiP ??= import('./mock').then((m) => {
+    _loadedMock = m.mockApi
+    return m.mockApi
+  })
+  return _mockApiP
+}
+
+const lazyMockApi: Api = {
+  getHealth: () => loadMockApi().then((m) => m.getHealth()),
+  listJobs: () => loadMockApi().then((m) => m.listJobs()),
+  getJob: (id) => loadMockApi().then((m) => m.getJob(id)),
+  createJob: (input, onUploadProgress) =>
+    loadMockApi().then((m) => m.createJob(input, onUploadProgress)),
+  cancelJob: (id) => loadMockApi().then((m) => m.cancelJob(id)),
+  deleteJob: (id) => loadMockApi().then((m) => m.deleteJob(id)),
+  getLog: (id, tail) => loadMockApi().then((m) => m.getLog(id, tail)),
+  getFiles: (id) => loadMockApi().then((m) => m.getFiles(id)),
+  prepareViewer: (id) => loadMockApi().then((m) => m.prepareViewer(id)),
+  fileUrl: (id, path) =>
+    _loadedMock
+      ? _loadedMock.fileUrl(id, path)
+      : `/mock/${id}/${path.replace(/^\/+/, '')}`,
+  reportUrl: (id, path) =>
+    _loadedMock
+      ? _loadedMock.reportUrl(id, path)
+      : `/mock/${id}/report/${path.replace(/^\/+/, '')}`,
+}
+
+export const api: Api = USE_MOCKS ? lazyMockApi : realApi

@@ -12,7 +12,7 @@ A static audit of the LogosCarto repository covering bugs, security gaps, geospa
 | :--- | :---: | :--- |
 | **Critical** | 5 (5 fixed) | C1–C5 fixed (downsampling crash, `cancel()` without Docker, `..` path check, unvalidated `rerun_from`, optional API key auth & rate limiting) |
 | **High** | 11 (11 fixed) | H1–H11 fixed (preset keyframe cap, ODM ENU mesh alignment, ODM validate metrics, no fake confidence colors, safe `scaleInfoFor` default, upload limit parity & early 413, strict JSON without `NaN`, SPA fallback, job deletion & disk-space check, stale artifact cleanup, backend-anchored relative paths) |
-| **Medium** | 14 (11 fixed) | M1–M11 fixed; M12–M14 remaining |
+| **Medium** | 14 (12 fixed) | M1–M12 fixed; M13–M14 remaining |
 | **Low** | 10 | Missing `LICENSE` & CI, unpinned deps, large unsplit JS bundle, unused/stale files, minor doc drift and UI polish |
 
 ---
@@ -143,16 +143,9 @@ A static audit of the LogosCarto repository covering bugs, security gaps, geospa
 - **Where:** [client.ts](file:///c:/Users/WIN11/LogosCarto/frontend/src/api/client.ts#L98-L108)
 - **Fix applied:** Parsed `{ detail }` from `xhr.responseText` inside a `try/catch` before falling back to `xhr.statusText` or `'upload failed'`.
 
-### M12. Mock backend diverges from real backend behavior
-- **Where:** [mock.ts](file:///c:/Users/WIN11/LogosCarto/frontend/src/api/mock.ts#L67), [mock.ts](file:///c:/Users/WIN11/LogosCarto/frontend/src/api/mock.ts#L195), [mock.ts](file:///c:/Users/WIN11/LogosCarto/frontend/src/api/mock.ts#L266), [mock.ts](file:///c:/Users/WIN11/LogosCarto/frontend/src/api/mock.ts#L275), [mock.ts](file:///c:/Users/WIN11/LogosCarto/frontend/src/api/mock.ts#L438-L469)
-- **Issues:**
-  - `createJob()` ignores `input.engine`, so selecting `OpenDroneMap` in mock mode still runs the 9-stage native pipeline.
-  - `MOCK_HEALTH` omits `docker`.
-  - `mock-bad-telemetry` claims `<3 GPS pairs` raises `ValueError`, whereas the real backend falls back gracefully to `branch = "none"`.
-  - `SYNTH.mesh` uses `faces` instead of `triangles`, and mock logs say `YOLOv8x-seg` instead of `yolo11n-seg.pt`.
-  - Download links and `trajectory.geojson` point to `/mock/<id>/...`, which Vite serves as `index.html` (causing JSON parse errors in `MapPanel` and broken HTML downloads).
-  - `setInterval(tick, TICK_MS)` runs unconditionally at module import time even in production because `client.ts` statically imports `mock.ts`.
-- **Fix:** Dynamically `import('./mock')` only when `USE_MOCKS` is true, and align mock shapes/engine behavior with the real API.
+### M12. [FIXED] Mock backend diverges from real backend behavior
+- **Where:** [client.ts](file:///c:/Users/WIN11/LogosCarto/frontend/src/api/client.ts#L140-L176), [mock.ts](file:///c:/Users/WIN11/LogosCarto/frontend/src/api/mock.ts), [MapPanel.tsx](file:///c:/Users/WIN11/LogosCarto/frontend/src/components/viewer/MapPanel.tsx#L84)
+- **Fix applied:** Dynamically imported `mock.ts` only when `USE_MOCKS` is true so production never bundles mocks or runs the ticker; preserved `input.engine` (driving `ODM_STAGE_NAMES` for ODM jobs); added `docker` to `MOCK_HEALTH`; fixed `mock-bad-telemetry` message, `faces` → `triangles`, and `YOLOv8x-seg` → `yolo11n-seg.pt`; provided a valid blob `trajectory.geojson` and guarded `content-type` in `MapPanel.tsx`.
 
 ### M13. 3D viewer robustness and measurement accuracy edge cases
 - **Where:**

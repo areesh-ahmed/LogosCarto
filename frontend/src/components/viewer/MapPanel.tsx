@@ -85,7 +85,7 @@ export function MapPanel({ jobId }: { jobId: string }) {
     queryKey: ['trajectory', jobId],
     queryFn: async (): Promise<TrajData | null> => {
       const res = await fetch(api.fileUrl(jobId, 'trajectory.geojson'))
-      if (!res.ok) return null
+      if (!res.ok || !res.headers.get('content-type')?.includes('json')) return null
       return parseTrajectory(await res.json())
     },
     retry: false,

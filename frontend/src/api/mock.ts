@@ -6,11 +6,12 @@ import type {
   HealthInfo,
   JobDetail,
   Metrics,
+  ReconstructionEngine,
   StageMetrics,
   StageName,
   ViewerMeta,
 } from './types'
-import { STAGE_NAMES } from './types'
+import { ODM_STAGE_NAMES, STAGE_NAMES } from './types'
 
 // ---------------------------------------------------------------------------
 // In-memory mock backend. Drives one advancing job per tick (1.5 s) plus two
@@ -64,7 +65,7 @@ const SYNTH: Record<StageName, StageMetrics> = {
     stereo_s: 285,
     fusion_s: 12,
   },
-  mesh: { seconds: 35, vertices: 121000, faces: 239000 },
+  mesh: { seconds: 35, vertices: 121000, triangles: 239000 },
   export: { seconds: 5, formats: 6 },
   odm: { seconds: 180, images: 60, engine: 'odm' },
   normalize: { seconds: 10, points: 350000, formats: 6 },
@@ -88,11 +89,19 @@ function runningJobId(): string | null {
   return null
 }
 
-function buildMetrics(upTo: number, override?: Partial<Record<StageName, StageMetrics>>): Metrics {
+function stagesFor(engine: ReconstructionEngine | undefined): StageName[] {
+  return engine === 'odm' ? ODM_STAGE_NAMES : STAGE_NAMES
+}
+
+function buildMetrics(
+  upTo: number,
+  stagesList: StageName[] = STAGE_NAMES,
+  override?: Partial<Record<StageName, StageMetrics>>,
+): Metrics {
   const stages: Partial<Record<StageName, StageMetrics>> = {}
   let total = 0
-  for (let i = 0; i < upTo && i < STAGE_NAMES.length; i++) {
-    const name = STAGE_NAMES[i]
+  for (let i = 0; i < upTo && i < stagesList.length; i++) {
+    const name = stagesList[i]
     const m = override?.[name] ?? SYNTH[name]
     stages[name] = m
     total += typeof m.seconds === 'number' ? m.seconds : 0
@@ -140,7 +149,7 @@ const REAL_DEMO_METRICS: Metrics = {
       fusion_s: 10.2,
       seconds: 335,
     },
-    mesh: { seconds: 41, vertices: 121334, faces: 239880 },
+    mesh: { seconds: 41, vertices: 121334, triangles: 239880 },
     export: { seconds: 5, formats: 6 },
     validate: { seconds: 3, holdout_folds: 5 },
   },
@@ -183,21 +192,22 @@ function seed(store: Map<string, MockJob>) {
   const badCreated = Date.now() - 1000 * 60 * 5
   store.set('mock-bad-telemetry', {
     createdMs: badCreated,
-    stageIdx: STAGE_NAMES.indexOf('georef'),
+    stageIdx: STAGE_NAMES.indexOf('sfm'),
     substep: 0,
     seeded: true,
     georeferenced: false,
     detail: {
       job_id: 'mock-bad-telemetry',
       state: 'failed',
-      stage: 'georef',
-      progress: STAGE_NAMES.indexOf('georef') / STAGE_NAMES.length,
-      message: 'georef: ValueError: <3 GPS pairs',
-      warnings: ['telemetry: only 2 GPS fixes parsed from video.SRT'],
+      stage: 'sfm',
+      progress: STAGE_NAMES.indexOf('sfm') / STAGE_NAMES.length,
+      message: 'sfm: ValueError: mapping produced no reconstruction',
+      warnings: ['only 2 GPS pair(s) (<3): treating as no telemetry'],
       created_at: new Date(badCreated).toISOString(),
       updated_at: new Date(badCreated + 41_000).toISOString(),
       preset: 'fast',
-      metrics: buildMetrics(STAGE_NAMES.indexOf('georef')),
+      engine: 'logoscarto',
+      metrics: buildMetrics(STAGE_NAMES.indexOf('sfm')),
     },
   })
 }
@@ -227,6 +237,7 @@ function tick() {
       }
     }
 
+    const stagesList = stagesFor(d.engine)
     const georefOverride = job.georeferenced
       ? undefined
       : {
@@ -242,22 +253,26 @@ function tick() {
             inliers: 0,
             pairs: 0,
           },
+          normalize: {
+            ...SYNTH.normalize,
+            georeferenced: false,
+          },
         }
 
-    if (job.stageIdx >= STAGE_NAMES.length) {
+    if (job.stageIdx >= stagesList.length) {
       d.state = 'done'
       d.stage = 'validate'
       d.progress = 1
-      d.message = 'pipeline complete — 9/9 stages'
-      d.metrics = buildMetrics(STAGE_NAMES.length, georefOverride)
+      d.message = `pipeline complete — ${stagesList.length}/${stagesList.length} stages`
+      d.metrics = buildMetrics(stagesList.length, stagesList, georefOverride)
     } else {
-      d.stage = STAGE_NAMES[job.stageIdx]
+      d.stage = stagesList[job.stageIdx]
       d.progress =
         Math.round(
-          ((job.stageIdx + job.substep / SUBSTEPS) / STAGE_NAMES.length) * 1000,
+          ((job.stageIdx + job.substep / SUBSTEPS) / stagesList.length) * 1000,
         ) / 1000
       d.message = `${d.stage}: working (${job.substep + 1}/${SUBSTEPS})`
-      d.metrics = buildMetrics(job.stageIdx, georefOverride)
+      d.metrics = buildMetrics(job.stageIdx, stagesList, georefOverride)
     }
     d.updated_at = nowIso()
   }
@@ -272,7 +287,7 @@ const LOG_LINES: { stage: StageName; text: string }[] = [
   { stage: 'ingest', text: 'telemetry: parsed 930 samples from video.SRT' },
   { stage: 'keyframes', text: 'scoring frames by Laplacian-variance sharpness' },
   { stage: 'keyframes', text: 'selected 52 keyframes (min gap 6, sharp >= 0.34)' },
-  { stage: 'masking', text: 'YOLOv8x-seg @ cuda, batch 8' },
+  { stage: 'masking', text: 'yolo11n-seg.pt @ cuda, batch 8' },
   { stage: 'masking', text: '52/52 frames masked, mean coverage 0.4%' },
   { stage: 'sfm', text: 'SIFT extract (cuda-cli): 52 imgs in 2.7 s' },
   { stage: 'sfm', text: 'exhaustive match: 1326 pairs in 5.5 s' },
@@ -287,10 +302,12 @@ const LOG_LINES: { stage: StageName; text: string }[] = [
 ]
 
 function logFor(job: MockJob, tail: number): string {
-  const maxIdx = job.detail.state === 'done' ? STAGE_NAMES.length : job.stageIdx + 1
-  const lines = LOG_LINES.filter((l) => STAGE_NAMES.indexOf(l.stage) < maxIdx).map(
-    (l) => `[${l.stage}] ${l.text}`,
-  )
+  const stagesList = stagesFor(job.detail.engine)
+  const maxIdx = job.detail.state === 'done' ? stagesList.length : job.stageIdx + 1
+  const lines = LOG_LINES.filter((l) => {
+    const idx = stagesList.indexOf(l.stage)
+    return idx >= 0 && idx < maxIdx
+  }).map((l) => `[${l.stage}] ${l.text}`)
   if (job.detail.state === 'failed') {
     lines.push(`[${job.detail.stage}] ERROR ${job.detail.message}`)
   }
@@ -350,6 +367,7 @@ async function prepareViewerEntry(jobId: string): Promise<ViewerEntry> {
   }
 
   const site = generateMockSite(hashSeed(jobId))
+  const emptyGeojson = JSON.stringify({ type: 'FeatureCollection', features: [] })
   const entry: ViewerEntry = {
     meta: site.meta,
     publicAssets: false,
@@ -357,6 +375,7 @@ async function prepareViewerEntry(jobId: string): Promise<ViewerEntry> {
       'web/meta.json': blobUrl(JSON.stringify(site.meta), 'application/json'),
       'web/pointcloud.ply': blobUrl(site.cloudPLY, 'application/octet-stream'),
       'web/mesh.ply': blobUrl(site.meshPLY, 'application/octet-stream'),
+      'trajectory.geojson': blobUrl(emptyGeojson, 'application/geo+json'),
     },
   }
   viewerCache.set(jobId, entry)
@@ -367,6 +386,13 @@ const MOCK_HEALTH: HealthInfo = {
   torch_cuda: true,
   gpu_name: 'NVIDIA GeForce RTX 4060 Laptop GPU (mock)',
   colmap: { available: true, version: '4.2.0', cuda: true },
+  docker: {
+    installed: true,
+    running: true,
+    image: 'opendronemap/odm:3.6.2',
+    image_available: true,
+    gpu_available: false,
+  },
   pycolmap_version: '4.2.0',
   queue_len: 0,
   running_job: null,
@@ -470,6 +496,7 @@ export const mockApi: Api = {
               created_at: new Date(createdMs).toISOString(),
               updated_at: new Date(createdMs).toISOString(),
               preset: input.preset,
+              engine: input.engine ?? 'logoscarto',
               metrics: { stages: {}, total_seconds: 0 },
             },
           })
