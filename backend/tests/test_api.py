@@ -268,3 +268,26 @@ def test_create_job_validates_numeric_inputs_and_handles_corrupt_json(api):
     d.mkdir(parents=True)
     (d / "status.json").write_text("{bad json", encoding="utf-8")
     assert api.get("/api/jobs/corrupt-job").status_code == 500
+
+
+def test_create_job_supports_hfov_and_odm_overrides(api):
+    assert _post_job(api, hfov_deg="200").status_code == 400
+    assert _post_job(api, engine="odm", odm_feature_quality="bogus").status_code == 400
+
+    r = _post_job(
+        api,
+        engine="odm",
+        hfov_deg="82.5",
+        odm_feature_quality="high",
+        odm_pc_quality="medium",
+        odm_mesh_size="450000",
+        odm_mesh_octree_depth="10",
+    )
+    assert r.status_code == 201
+    jid = r.json()["job_id"]
+    cfg = json.loads((jobs.jobs_root() / jid / "config.json").read_text(encoding="utf-8"))
+    assert cfg["hfov_deg"] == 82.5
+    assert cfg["odm"]["feature_quality"] == "high"
+    assert cfg["odm"]["pc_quality"] == "medium"
+    assert cfg["odm"]["mesh_size"] == 450000
+    assert cfg["odm"]["mesh_octree_depth"] == 10

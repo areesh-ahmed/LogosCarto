@@ -12,7 +12,7 @@ A static audit of the LogosCarto repository covering bugs, security gaps, geospa
 | :--- | :---: | :--- |
 | **Critical** | 5 (5 fixed) | C1–C5 fixed (downsampling crash, `cancel()` without Docker, `..` path check, unvalidated `rerun_from`, optional API key auth & rate limiting) |
 | **High** | 11 (11 fixed) | H1–H11 fixed (preset keyframe cap, ODM ENU mesh alignment, ODM validate metrics, no fake confidence colors, safe `scaleInfoFor` default, upload limit parity & early 413, strict JSON without `NaN`, SPA fallback, job deletion & disk-space check, stale artifact cleanup, backend-anchored relative paths) |
-| **Medium** | 14 (13 fixed) | M1–M13 fixed; M14 remaining |
+| **Medium** | 14 (14 fixed) | M1–M14 fixed (file handles, unique `.tmp` + job lock, batched masking, LAZ dep, ODM registered shots/stats, grid caps, Docker probe cache + timeout, API/math/PLY guards, telemetry/EXIF hardening, configurable CORS, upload error parsing, lazy/aligned mocks, 3D viewer hardening, startup order + advanced UI/API options) |
 | **Low** | 10 | Missing `LICENSE` & CI, unpinned deps, large unsplit JS bundle, unused/stale files, minor doc drift and UI polish |
 
 ---
@@ -97,7 +97,7 @@ A static audit of the LogosCarto repository covering bugs, security gaps, geospa
 
 ---
 
-## Medium
+## Medium (Fixed)
 
 ### M1. [FIXED] Unclosed file handles in `jobs._spawn()` and `export._registered_cameras()`
 - **Where:** [jobs.py](file:///c:/Users/WIN11/LogosCarto/backend/api/jobs.py#L143-L152), [export.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/stages/export.py#L60-L80)
@@ -151,10 +151,9 @@ A static audit of the LogosCarto repository covering bugs, security gaps, geospa
 - **Where:** [SceneCanvas.tsx](file:///c:/Users/WIN11/LogosCarto/frontend/src/components/viewer/SceneCanvas.tsx), [ViewerHost.tsx](file:///c:/Users/WIN11/LogosCarto/frontend/src/components/viewer/ViewerHost.tsx), [MeasureLayer.tsx](file:///c:/Users/WIN11/LogosCarto/frontend/src/components/viewer/MeasureLayer.tsx), [measure.ts](file:///c:/Users/WIN11/LogosCarto/frontend/src/lib/measure.ts)
 - **Fix applied:** Computed compass `northRad` from camera right/up basis (fixes 180° flip behind origin), removed oversized `0.35`/`0.3` floors on `markerRadius`/`pointThreshold`, included `meta` and callbacks in `SceneCanvas` `memo`, isolated `PointCloud` and `MeshModel` in separate `ErrorBoundary`/`Suspense` wrappers with non-fatal asset warnings, removed `distanceFactor={220}` and switched measurement markers to `#ededed`, and labeled area as 2D planar XY with self-intersection detection. *(Spherical tangent ENU approximation in `measure.ts` remains noted.)*
 
-### M14. Single-threaded FIFO queue and missing UI controls for backend features
-- **Where:** [jobs.py](file:///c:/Users/WIN11/LogosCarto/backend/api/jobs.py#L86-L170), [main.py](file:///c:/Users/WIN11/LogosCarto/backend/api/main.py#L118-L126), [NewJob.tsx](file:///c:/Users/WIN11/LogosCarto/frontend/src/pages/NewJob.tsx)
-- **Issues:** One long 4K job blocks every queued job indefinitely; `recover_on_startup()` is called after `start_worker()`. The API/UI do not expose `hfov_deg` or ODM quality/remesh options (`feature_quality`, `pc_quality`, `mesh_size`, `mesh_octree_depth`, `rerun_from`) despite being advertised in `README.md`.
-- **Fix:** Document the single-worker limitation or add configurable concurrency; expose optional advanced fields (`hfov_deg`, ODM overrides) in `POST /api/jobs` and `NewJob.tsx`.
+### M14. [FIXED] Single-threaded FIFO queue and missing UI controls for backend features
+- **Where:** [main.py](file:///c:/Users/WIN11/LogosCarto/backend/api/main.py#L86-L95), [main.py](file:///c:/Users/WIN11/LogosCarto/backend/api/main.py#L225-L295), [types.ts](file:///c:/Users/WIN11/LogosCarto/frontend/src/api/types.ts#L86-L92), [client.ts](file:///c:/Users/WIN11/LogosCarto/frontend/src/api/client.ts#L78-L96), [NewJob.tsx](file:///c:/Users/WIN11/LogosCarto/frontend/src/pages/NewJob.tsx#L165-L250)
+- **Fix applied:** Moved `jobs.recover_on_startup()` before `jobs.start_worker()` (documenting that single-threaded execution is intentional to avoid GPU/COLMAP contention), exposed validated `hfov_deg` and ODM quality overrides (`odm_feature_quality`, `odm_pc_quality`, `odm_mesh_size`, `odm_mesh_octree_depth`) in `POST /api/jobs`, and added a collapsible **Advanced options** section in `NewJob.tsx`. Added regression test in `test_api.py`.
 
 ---
 

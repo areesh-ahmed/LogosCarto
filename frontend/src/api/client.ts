@@ -84,6 +84,21 @@ const realApi: Api = {
       if (input.assumed_altitude_m != null) {
         form.append('assumed_altitude_m', String(input.assumed_altitude_m))
       }
+      if (input.hfov_deg != null) {
+        form.append('hfov_deg', String(input.hfov_deg))
+      }
+      if (input.odm?.feature_quality) {
+        form.append('odm_feature_quality', input.odm.feature_quality)
+      }
+      if (input.odm?.pc_quality) {
+        form.append('odm_pc_quality', input.odm.pc_quality)
+      }
+      if (input.odm?.mesh_size != null) {
+        form.append('odm_mesh_size', String(input.odm.mesh_size))
+      }
+      if (input.odm?.mesh_octree_depth != null) {
+        form.append('odm_mesh_octree_depth', String(input.odm.mesh_octree_depth))
+      }
 
       const xhr = new XMLHttpRequest()
       xhr.open('POST', '/api/jobs')

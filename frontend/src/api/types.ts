@@ -84,6 +84,8 @@ export interface CreateJobInput {
   telemetry_offset_s: number
   /** used server-side only when no telemetry is uploaded. */
   assumed_altitude_m?: number
+  hfov_deg?: number
+  odm?: OdmQualityConfig
   engine?: ReconstructionEngine
 }
 

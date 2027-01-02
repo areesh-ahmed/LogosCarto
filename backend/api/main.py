@@ -18,7 +18,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
-from logoscarto.config import PRESETS, GeorefCfg, JobConfig, settings
+from logoscarto.config import PRESETS, GeorefCfg, JobConfig, OdmCfg, settings
 
 from . import jobs
 
@@ -85,8 +85,10 @@ async def _lifespan(app: FastAPI):
             "LOGOSCARTO_API_KEY is not set; API endpoints are unauthenticated. "
             "Bind to 127.0.0.1 for local use or set LOGOSCARTO_API_KEY before exposing the server."
         )
-    jobs.start_worker()
+    # Recover persisted queue/running state before starting the single FIFO worker
+    # (kept single-threaded intentionally to avoid GPU/COLMAP memory contention).
     jobs.recover_on_startup()
+    jobs.start_worker()
     yield
 
 
@@ -232,6 +234,11 @@ async def create_job(
     mask_dynamic: bool = Form(True),
     telemetry_offset_s: float = Form(0.0),
     assumed_altitude_m: float | None = Form(None),
+    hfov_deg: float | None = Form(None),
+    odm_feature_quality: str | None = Form(None),
+    odm_pc_quality: str | None = Form(None),
+    odm_mesh_size: int | None = Form(None),
+    odm_mesh_octree_depth: int | None = Form(None),
 ) -> dict:
     if preset not in PRESETS:
         raise HTTPException(400, f"unknown preset {preset!r}; choose {sorted(PRESETS)}")
@@ -241,6 +248,17 @@ async def create_job(
         raise HTTPException(400, "telemetry_offset_s must be finite")
     if assumed_altitude_m is not None and (not math.isfinite(assumed_altitude_m) or assumed_altitude_m <= 0):
         raise HTTPException(400, "assumed_altitude_m must be a positive finite number")
+    if hfov_deg is not None and (not math.isfinite(hfov_deg) or not (0 < hfov_deg < 180)):
+        raise HTTPException(400, "hfov_deg must be between 0 and 180")
+    try:
+        odm_cfg = OdmCfg(
+            feature_quality=odm_feature_quality or None,
+            pc_quality=odm_pc_quality or None,
+            mesh_size=odm_mesh_size,
+            mesh_octree_depth=odm_mesh_octree_depth,
+        )
+    except ValueError as exc:
+        raise HTTPException(400, f"invalid ODM option: {exc}")
     v_ext = _check_ext(video.filename, jobs.VIDEO_EXT, "video")
     have_tel = telemetry is not None and (telemetry.filename or "")
     t_ext = _check_ext(telemetry.filename, jobs.TELEMETRY_EXT, "telemetry") if have_tel else None
@@ -274,7 +292,9 @@ async def create_job(
             engine=engine,
             mask_dynamic=mask_dynamic,
             telemetry_offset_s=telemetry_offset_s,
+            hfov_deg=hfov_deg,
             georef=GeorefCfg(assumed_altitude_m=assumed_altitude_m),
+            odm=odm_cfg,
         )
     except ValueError as exc:
         import shutil

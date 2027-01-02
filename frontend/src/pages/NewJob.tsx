@@ -23,6 +23,8 @@ const ENGINES: { value: ReconstructionEngine; label: string; hint: string }[] = 
   { value: 'odm', label: 'OpenDroneMap', hint: 'External OpenDroneMap Docker reconstruction engine' },
 ]
 
+const ODM_QUALITIES = ['', 'lowest', 'low', 'medium', 'high', 'ultra'] as const
+
 export function NewJob() {
   const navigate = useNavigate()
   const { data: health } = useQuery({
@@ -41,6 +43,11 @@ export function NewJob() {
   const [maskDynamic, setMaskDynamic] = useState(false)
   const [offset, setOffset] = useState('0')
   const [altitude, setAltitude] = useState('')
+  const [hfov, setHfov] = useState('')
+  const [odmFeatureQuality, setOdmFeatureQuality] = useState('')
+  const [odmPcQuality, setOdmPcQuality] = useState('')
+  const [odmMeshSize, setOdmMeshSize] = useState('')
+  const [odmOctreeDepth, setOdmOctreeDepth] = useState('')
 
   const [submitting, setSubmitting] = useState(false)
   const [uploadFrac, setUploadFrac] = useState(0)
@@ -67,6 +74,16 @@ export function NewJob() {
           mask_dynamic: maskDynamic,
           telemetry_offset_s: Number(offset) || 0,
           assumed_altitude_m: altitude.trim() ? Number(altitude) : undefined,
+          hfov_deg: hfov.trim() ? Number(hfov) : undefined,
+          odm:
+            engine === 'odm'
+              ? {
+                  feature_quality: odmFeatureQuality || undefined,
+                  pc_quality: odmPcQuality || undefined,
+                  mesh_size: odmMeshSize.trim() ? Number(odmMeshSize) : undefined,
+                  mesh_octree_depth: odmOctreeDepth.trim() ? Number(odmOctreeDepth) : undefined,
+                }
+              : undefined,
         },
         setUploadFrac,
       )
@@ -161,6 +178,100 @@ export function NewJob() {
           used only when no telemetry is uploaded
         </p>
       </div>
+
+      <details className="border-t border-[#333333] pt-3">
+        <summary className="cursor-pointer text-[13px] font-bold text-[#ededed]">
+          Advanced options
+        </summary>
+        <div className="mt-3 space-y-4">
+          <div>
+            <label className="block">
+              <span className="mb-1.5 block text-[13px] font-bold text-[#ededed]">
+                Horizontal FOV (deg)
+              </span>
+              <input
+                type="number"
+                step="0.5"
+                min="1"
+                max="179"
+                value={hfov}
+                onChange={(e) => setHfov(e.target.value)}
+                className="w-36"
+              />
+            </label>
+            <p className="mt-1 text-[12px] text-[#999999]">
+              optional camera focal prior for SfM
+            </p>
+          </div>
+
+          {engine === 'odm' && (
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <label className="block">
+                <span className="mb-1.5 block text-[13px] font-bold text-[#ededed]">
+                  ODM feature quality
+                </span>
+                <select
+                  value={odmFeatureQuality}
+                  onChange={(e) => setOdmFeatureQuality(e.target.value)}
+                  className="w-36"
+                >
+                  {ODM_QUALITIES.map((q) => (
+                    <option key={q || 'preset'} value={q}>
+                      {q || '(preset default)'}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="block">
+                <span className="mb-1.5 block text-[13px] font-bold text-[#ededed]">
+                  ODM point cloud quality
+                </span>
+                <select
+                  value={odmPcQuality}
+                  onChange={(e) => setOdmPcQuality(e.target.value)}
+                  className="w-36"
+                >
+                  {ODM_QUALITIES.map((q) => (
+                    <option key={q || 'preset'} value={q}>
+                      {q || '(preset default)'}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="block">
+                <span className="mb-1.5 block text-[13px] font-bold text-[#ededed]">
+                  ODM mesh size
+                </span>
+                <input
+                  type="number"
+                  min="1"
+                  step="10000"
+                  value={odmMeshSize}
+                  onChange={(e) => setOdmMeshSize(e.target.value)}
+                  className="w-36"
+                />
+              </label>
+
+              <label className="block">
+                <span className="mb-1.5 block text-[13px] font-bold text-[#ededed]">
+                  ODM octree depth (1–14)
+                </span>
+                <input
+                  type="number"
+                  min="1"
+                  max="14"
+                  step="1"
+                  value={odmOctreeDepth}
+                  onChange={(e) => setOdmOctreeDepth(e.target.value)}
+                  className="w-36"
+                />
+              </label>
+            </div>
+          )}
+        </div>
+      </details>
 
       {submitting && (
         <div className="space-y-1">
