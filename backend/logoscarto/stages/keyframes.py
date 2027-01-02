@@ -65,7 +65,12 @@ def _analyse(video: Path, analysis_fps: int, tel_df, offset_s: float, log):
     cap = cv2.VideoCapture(str(video))
     if not cap.isOpened():
         raise ValueError(f"cannot open video: {video}")
-    fps = float(cap.get(cv2.CAP_PROP_FPS) or 0.0) or 30.0
+    raw_fps = float(cap.get(cv2.CAP_PROP_FPS) or 0.0)
+    if raw_fps <= 0.0:
+        log.warning("video %s has missing FPS metadata; assuming 30.0 fps (CFR)", video.name)
+        fps = 30.0
+    else:
+        fps = raw_fps
     k = max(1, round(fps / max(1, analysis_fps)))
 
     frame_idx = -1
@@ -77,43 +82,44 @@ def _analyse(video: Path, analysis_fps: int, tel_df, offset_s: float, log):
     a_h = 0
 
     t0 = time.time()
-    while True:
-        if not cap.grab():
-            break
-        frame_idx += 1
-        grabbed += 1
-        if frame_idx % k:
-            continue
-        ok, frame = cap.retrieve()
-        if not ok:
-            break
+    try:
+        while True:
+            if not cap.grab():
+                break
+            frame_idx += 1
+            grabbed += 1
+            if frame_idx % k:
+                continue
+            ok, frame = cap.retrieve()
+            if not ok:
+                break
 
-        h0, w0 = frame.shape[:2]
-        a_h = max(1, round(h0 * ANALYSIS_W / w0))
-        small = cv2.resize(frame, (ANALYSIS_W, a_h), interpolation=cv2.INTER_AREA)
-        gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
-        sharp = float(cv2.Laplacian(gray, cv2.CV_64F).var())
+            h0, w0 = frame.shape[:2]
+            a_h = max(1, round(h0 * ANALYSIS_W / w0))
+            small = cv2.resize(frame, (ANALYSIS_W, a_h), interpolation=cv2.INTER_AREA)
+            gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
+            sharp = float(cv2.Laplacian(gray, cv2.CV_64F).var())
 
-        disp = np.nan
-        if prev_gray is not None:
-            if prev_pts is not None and len(prev_pts) >= 1:
-                nxt, st, _ = cv2.calcOpticalFlowPyrLK(prev_gray, gray, prev_pts, None)
-                good = (st.ravel() == 1)
-                if int(good.sum()) >= _MIN_TRACKS:
-                    d = np.linalg.norm(
-                        (nxt[good] - prev_pts[good]).reshape(-1, 2), axis=1)
-                    disp = float(np.median(d))
+            disp = np.nan
+            if prev_gray is not None:
+                if prev_pts is not None and len(prev_pts) >= 1:
+                    nxt, st, _ = cv2.calcOpticalFlowPyrLK(prev_gray, gray, prev_pts, None)
+                    good = (st.ravel() == 1)
+                    if int(good.sum()) >= _MIN_TRACKS:
+                        d = np.linalg.norm(
+                            (nxt[good] - prev_pts[good]).reshape(-1, 2), axis=1)
+                        disp = float(np.median(d))
+                    else:
+                        lost += 1
                 else:
                     lost += 1
-            else:
-                lost += 1
-        # re-detect features on the current frame for the next step
-        prev_pts = cv2.goodFeaturesToTrack(gray, **_GFTT)
-        prev_gray = gray
+            # re-detect features on the current frame for the next step
+            prev_pts = cv2.goodFeaturesToTrack(gray, **_GFTT)
+            prev_gray = gray
 
-        rows.append((frame_idx, frame_idx / fps, sharp, disp))
-
-    cap.release()
+            rows.append((frame_idx, frame_idx / fps, sharp, disp))
+    finally:
+        cap.release()
     seconds = time.time() - t0
 
     arr = np.array(rows, dtype=float) if rows else np.zeros((0, 4))

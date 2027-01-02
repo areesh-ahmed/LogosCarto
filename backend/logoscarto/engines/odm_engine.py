@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import logging
 import math
 import os
 import re
@@ -21,6 +22,8 @@ from logoscarto.engines.odm_preflight import ensure_docker_ready
 
 if TYPE_CHECKING:
     from logoscarto.pipeline import StageContext
+
+log = logging.getLogger(__name__)
 
 # Regex for capturing high-level progress stages from ODM stdout
 _STAGE_RE = re.compile(r"\[INFO\]\s+Running\s+(ODM\s+[\w\s]+Stage)", re.IGNORECASE)
@@ -50,8 +53,8 @@ def _inject_exif_gps(src_jpg: Path, dst_jpg: Path, lat: float, lon: float, alt: 
             gps_ifd[ExifTags.GPS.GPSAltitudeRef] = b"\x00" if alt >= 0 else b"\x01"
             gps_ifd[ExifTags.GPS.GPSAltitude] = (int(round(abs(alt) * 1000)), 1000)
             img.save(dst_jpg, quality=95, exif=exif)
-    except Exception:
-        # Fallback to direct file copy if EXIF injection encounters any problem
+    except Exception as exc:
+        log.warning("EXIF GPS injection failed for %s (%s); copying frame without GPS tags", src_jpg.name, exc)
         shutil.copy2(src_jpg, dst_jpg)
 
 
@@ -134,19 +137,26 @@ class OdmEngine(ReconstructionEngine):
             lon_val = r.get("lon")
             alt_val = r.get("alt")
 
+            try:
+                lat_f = float(lat_val) if lat_val not in (None, "") else float("nan")
+                lon_f = float(lon_val) if lon_val not in (None, "") else float("nan")
+            except (TypeError, ValueError):
+                lat_f = lon_f = float("nan")
+
             has_gps = (
-                lat_val is not None
-                and lon_val is not None
-                and lat_val != ""
-                and lon_val != ""
-                and not math.isnan(float(lat_val))
-                and not math.isnan(float(lon_val))
+                math.isfinite(lat_f)
+                and math.isfinite(lon_f)
+                and not (lat_f == 0.0 and lon_f == 0.0)
             )
 
             if has_gps:
-                lat = float(lat_val)
-                lon = float(lon_val)
-                alt = float(alt_val) if alt_val and not math.isnan(float(alt_val)) else 0.0
+                lat, lon = lat_f, lon_f
+                try:
+                    alt = float(alt_val) if alt_val not in (None, "") else 0.0
+                    if not math.isfinite(alt):
+                        alt = 0.0
+                except (TypeError, ValueError):
+                    alt = 0.0
                 _inject_exif_gps(src_path, dst_path, lat, lon, alt)
                 # geo.txt format: image_name lon(X) lat(Y) alt(Z)
                 geo_lines.append(f"{name} {lon:.8f} {lat:.8f} {alt:.3f}")

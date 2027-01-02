@@ -89,11 +89,16 @@ def run(ctx: "StageContext") -> dict:
         df.to_csv(paths.input / "telemetry_norm.csv", index=False)
         stats = telemetry_stats(df)
         t0_rule = df.attrs.get("t0_rule", "first_sample")
+        alt_ref = df.attrs.get("alt_ref", "unknown")
+        for tw in df.attrs.get("warnings", []):
+            ctx.warn(tw)
 
         vid_span = probe["duration_s"]
         overlap = max(0.0, min(stats["t_end"], vid_span) - max(stats["t_start"], 0.0))
         coverage = overlap / vid_span if vid_span > 0 else 0.0
-        metrics["telemetry"] = {**stats, "coverage": round(coverage, 4), "t0_rule": t0_rule}
+        metrics["telemetry"] = {
+            **stats, "coverage": round(coverage, 4), "t0_rule": t0_rule, "alt_ref": alt_ref,
+        }
         ctx.log.info("telemetry %d rows @ %.3f Hz, coverage %.1f%%, t0=%s",
                      stats["rows"], stats["hz"], coverage * 100, t0_rule)
         if coverage < 0.9:

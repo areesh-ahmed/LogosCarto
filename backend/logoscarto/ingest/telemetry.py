@@ -36,11 +36,15 @@ def load_telemetry(path) -> pd.DataFrame:
             f"unsupported telemetry extension {ext!r} for {p.name} (expected .srt or .csv)"
         )
     t0_rule = df.attrs.get("t0_rule", "first_sample")
+    alt_ref = df.attrs.get("alt_ref", "unknown")
+    warnings = list(df.attrs.get("warnings", []))
     df = _clean(df)
     if df.empty:
         raise ValueError(f"no usable telemetry rows parsed from {p.name}")
     df = df.sort_values("t").reset_index(drop=True)
     df.attrs["t0_rule"] = t0_rule
+    df.attrs["alt_ref"] = alt_ref
+    df.attrs["warnings"] = warnings
     return df
 
 
@@ -100,6 +104,8 @@ def _parse_srt(p: Path) -> pd.DataFrame:
     raw = p.read_text(encoding="utf-8", errors="replace")
     blocks = re.split(r"\r?\n\r?\n+", raw.strip())
     rows: list[dict] = []
+    used_rel_alt = False
+    used_abs_alt = False
     for blk in blocks:
         mt = _TS_RE.search(blk)
         if not mt:
@@ -120,8 +126,10 @@ def _parse_srt(p: Path) -> pd.DataFrame:
             plain_alt = _search(rf"\baltitude\s*:\s*{_FLOAT}", text)
             if abs_alt is not None:
                 alt = abs_alt
+                used_abs_alt = True
             elif rel_alt is not None:
                 alt = rel_alt
+                used_rel_alt = True
             elif plain_alt is not None:
                 alt = plain_alt
         else:
@@ -134,6 +142,7 @@ def _parse_srt(p: Path) -> pd.DataFrame:
                 lat = float(mg.group(2))
                 alt = float(mg.group(3))
                 rel_alt = _search(rf"BAROMETER\s*:\s*{_FLOAT}", text)
+                used_abs_alt = True
 
         if lat is None or lon is None:
             continue
@@ -144,6 +153,15 @@ def _parse_srt(p: Path) -> pd.DataFrame:
         })
     df = pd.DataFrame(rows, columns=["t", "lat", "lon", "alt", "rel_alt"])
     df.attrs["t0_rule"] = "srt_timestamp"
+    warnings: list[str] = []
+    if used_rel_alt and not used_abs_alt:
+        df.attrs["alt_ref"] = "rel_alt"
+        warnings.append("telemetry SRT has only rel_alt (AGL); vertical coordinates are relative to takeoff, not ellipsoidal")
+    elif used_abs_alt:
+        df.attrs["alt_ref"] = "abs_alt"
+    else:
+        df.attrs["alt_ref"] = "unknown"
+    df.attrs["warnings"] = warnings
     return df
 
 
@@ -180,10 +198,14 @@ def _csv_time(s: pd.Series) -> pd.Series:
     if "millisecond" in name:
         return pd.to_numeric(s, errors="coerce") / 1000.0
     num = pd.to_numeric(s, errors="coerce")
-    if num.notna().any():
+    non_empty = s.dropna()
+    if len(non_empty) > 0 and num.notna().sum() == len(non_empty):
         return num
     dt = pd.to_datetime(s, errors="coerce", utc=True)
-    return (dt - dt.iloc[0]).dt.total_seconds()
+    valid = dt.dropna()
+    if valid.empty:
+        return num
+    return (dt - valid.iloc[0]).dt.total_seconds()
 
 
 def _parse_csv(p: Path) -> pd.DataFrame:
@@ -202,7 +224,12 @@ def _parse_csv(p: Path) -> pd.DataFrame:
         )
 
     out = pd.DataFrame()
-    out["t"] = _csv_time(df[tcol]) if tcol is not None else np.arange(len(df), dtype=float)
+    warnings: list[str] = []
+    if tcol is not None:
+        out["t"] = _csv_time(df[tcol])
+    else:
+        out["t"] = np.arange(len(df), dtype=float)
+        warnings.append("telemetry CSV has no time column; assuming 1 Hz sample rate")
     out["lat"] = pd.to_numeric(df[latcol], errors="coerce")
     out["lon"] = pd.to_numeric(df[loncol], errors="coerce")
     if altcol is not None:
@@ -225,6 +252,8 @@ def _parse_csv(p: Path) -> pd.DataFrame:
             out["t"] = out["t"] - out["t"].iloc[0]
             t0_rule = "isvideo_column"
     out.attrs["t0_rule"] = t0_rule
+    out.attrs["alt_ref"] = "abs_alt" if altcol is not None else "unknown"
+    out.attrs["warnings"] = warnings
     return out
 
 

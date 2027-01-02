@@ -12,7 +12,7 @@ A static audit of the LogosCarto repository covering bugs, security gaps, geospa
 | :--- | :---: | :--- |
 | **Critical** | 5 (5 fixed) | C1–C5 fixed (downsampling crash, `cancel()` without Docker, `..` path check, unvalidated `rerun_from`, optional API key auth & rate limiting) |
 | **High** | 11 (11 fixed) | H1–H11 fixed (preset keyframe cap, ODM ENU mesh alignment, ODM validate metrics, no fake confidence colors, safe `scaleInfoFor` default, upload limit parity & early 413, strict JSON without `NaN`, SPA fallback, job deletion & disk-space check, stale artifact cleanup, backend-anchored relative paths) |
-| **Medium** | 14 (8 fixed) | M1–M8 fixed; M9–M14 remaining |
+| **Medium** | 14 (9 fixed) | M1–M9 fixed; M10–M14 remaining |
 | **Low** | 10 | Missing `LICENSE` & CI, unpinned deps, large unsplit JS bundle, unused/stale files, minor doc drift and UI polish |
 
 ---
@@ -131,15 +131,9 @@ A static audit of the LogosCarto repository covering bugs, security gaps, geospa
 - **Where:** [main.py](file:///c:/Users/WIN11/LogosCarto/backend/api/main.py#L240-L335), [georef.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/stages/georef.py#L298-L307), [sim3.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/util/sim3.py#L31-L140), [ply.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/util/ply.py#L14-L102)
 - **Fix applied:** Validated `telemetry_offset_s` (finite), `assumed_altitude_m` (positive finite), and `JobConfig` errors as HTTP `400` (with cleanup); guarded `status.json`/`metrics.json` JSON parsing in `job_detail()`; checked `sparse.ply` existence in `georef` collinear branch; added guards to `umeyama()`, `fit_plane_ransac()`, and `quat_wxyz_to_R()`; hardened `ply.py` against `property list`, extra elements, and EOF, and added `i1`/`u2`/`i2` dtypes. Added regression test in `test_api.py`.
 
-### M9. Telemetry parsing and video-timing assumptions can silently mis-georeference
-- **Where:**
-  - [telemetry.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/ingest/telemetry.py#L115-L120) (falls back to `rel_alt` AGL while downstream labels it `"ellipsoidal (GPS)"`)
-  - [telemetry.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/ingest/telemetry.py#L176-L180) (`num.notna().any()` breaks if a string timestamp column has one numeric entry; `dt - dt.iloc[0]` fails if row 0 is `NaT`)
-  - [telemetry.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/ingest/telemetry.py#L194) (silently assumes 1 Hz if no time column exists)
-  - [keyframes.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/stages/keyframes.py#L68-L115) (assumes 30 fps if container metadata is missing; `frame_idx / fps` assumes constant frame rate, drifting on VFR clips; `cap.release()` not in `try/finally`)
-  - [odm_engine.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/engines/odm_engine.py#L52) (silently swallows all EXIF GPS injection errors without warning; allows `(0.0, 0.0)` null-island coords)
-- **Impact:** Subtle vertical offsets, time-drift between frames and GPS positions, or silently un-geotagged ODM images.
-- **Fix:** Preserve vertical datum metadata (`abs_alt` vs `rel_alt`), emit warnings on fallback paths, reject `(0, 0)` in `odm_engine.py`, wrap `cv2.VideoCapture` in `try/finally`, and extract frame PTS via `ffprobe`/PyAV when handling VFR video.
+### M9. [FIXED] Telemetry parsing and video-timing assumptions can silently mis-georeference
+- **Where:** [telemetry.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/ingest/telemetry.py#L38-L215), [ingest.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/stages/ingest.py#L84-L98), [keyframes.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/stages/keyframes.py#L64-L120), [odm_engine.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/engines/odm_engine.py#L54-L155)
+- **Fix applied:** Preserved `alt_ref` (`abs_alt`/`rel_alt`/`unknown`) and propagated telemetry fallback warnings to `ingest.py` (`ctx.warn`), fixed `_csv_time()` to require all non-empty rows numeric and use `dt.dropna().iloc[0]`, warned on missing video FPS metadata and wrapped `VideoCapture` in `try/finally`, logged EXIF GPS injection failures, and rejected `(0.0, 0.0)` / non-numeric GPS values in `odm_engine.py`. *(True VFR PTS extraction via ffprobe/PyAV remains a future enhancement.)*
 
 ### M10. Hardcoded CORS origin (`http://localhost:5173`)
 - **Where:** [main.py](file:///c:/Users/WIN11/LogosCarto/backend/api/main.py#L35)
