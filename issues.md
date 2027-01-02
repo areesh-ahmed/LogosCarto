@@ -12,7 +12,7 @@ A static audit of the LogosCarto repository covering bugs, security gaps, geospa
 | :--- | :---: | :--- |
 | **Critical** | 5 (5 fixed) | C1–C5 fixed (downsampling crash, `cancel()` without Docker, `..` path check, unvalidated `rerun_from`, optional API key auth & rate limiting) |
 | **High** | 11 (11 fixed) | H1–H11 fixed (preset keyframe cap, ODM ENU mesh alignment, ODM validate metrics, no fake confidence colors, safe `scaleInfoFor` default, upload limit parity & early 413, strict JSON without `NaN`, SPA fallback, job deletion & disk-space check, stale artifact cleanup, backend-anchored relative paths) |
-| **Medium** | 14 (9 fixed) | M1–M9 fixed; M10–M14 remaining |
+| **Medium** | 14 (10 fixed) | M1–M10 fixed; M11–M14 remaining |
 | **Low** | 10 | Missing `LICENSE` & CI, unpinned deps, large unsplit JS bundle, unused/stale files, minor doc drift and UI polish |
 
 ---
@@ -135,10 +135,9 @@ A static audit of the LogosCarto repository covering bugs, security gaps, geospa
 - **Where:** [telemetry.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/ingest/telemetry.py#L38-L215), [ingest.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/stages/ingest.py#L84-L98), [keyframes.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/stages/keyframes.py#L64-L120), [odm_engine.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/engines/odm_engine.py#L54-L155)
 - **Fix applied:** Preserved `alt_ref` (`abs_alt`/`rel_alt`/`unknown`) and propagated telemetry fallback warnings to `ingest.py` (`ctx.warn`), fixed `_csv_time()` to require all non-empty rows numeric and use `dt.dropna().iloc[0]`, warned on missing video FPS metadata and wrapped `VideoCapture` in `try/finally`, logged EXIF GPS injection failures, and rejected `(0.0, 0.0)` / non-numeric GPS values in `odm_engine.py`. *(True VFR PTS extraction via ffprobe/PyAV remains a future enhancement.)*
 
-### M10. Hardcoded CORS origin (`http://localhost:5173`)
-- **Where:** [main.py](file:///c:/Users/WIN11/LogosCarto/backend/api/main.py#L35)
-- **Impact:** Direct browser API requests fail from `http://127.0.0.1:5173`, `localhost:5174`, or deployed origins (only works when going through Vite's dev proxy).
-- **Fix:** Make allowed origins configurable via `LOGOSCARTO_CORS_ORIGINS` env var.
+### M10. [FIXED] Hardcoded CORS origin (`http://localhost:5173`)
+- **Where:** [config.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/config.py#L40), [main.py](file:///c:/Users/WIN11/LogosCarto/backend/api/main.py#L130-L135)
+- **Fix applied:** Added `LOGOSCARTO_CORS_ORIGINS` (comma-separated, default `http://localhost:5173,http://127.0.0.1:5173`) and wired it into `CORSMiddleware`.
 
 ### M11. Frontend API error handling drops FastAPI `detail` messages on uploads
 - **Where:** [client.ts](file:///c:/Users/WIN11/LogosCarto/frontend/src/api/client.ts#L91-L97)

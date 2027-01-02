@@ -133,8 +133,9 @@ async def _security_middleware(request: Request, call_next):
 
 
 # Added after _security_middleware so CORS headers apply to 401/429 responses too.
+_cors_origins = [o.strip() for o in settings.cors_origins.split(",") if o.strip()]
 app.add_middleware(
-    CORSMiddleware, allow_origins=["http://localhost:5173"],
+    CORSMiddleware, allow_origins=_cors_origins,
     allow_methods=["*"], allow_headers=["*"],
 )
 

@@ -39,6 +39,7 @@ class Settings(BaseSettings):
     api_key: str = ""
     rate_limit_per_min: int = 300
     rate_limit_create_per_min: int = 20
+    cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
 
     @property
     def resolved_jobs_dir(self) -> Path:
