@@ -61,18 +61,21 @@ def _registered_cameras(cameras_csv: Path, frames_csv: Path, residuals_csv: Path
     """[(name, E, N, U, t, inlier)] for registered cameras, in file order."""
     t_by = {}
     if frames_csv.exists():
-        for r in csv.DictReader(open(frames_csv, newline="")):
-            t_by[r["name"]] = float(r["t"])
+        with open(frames_csv, newline="", encoding="utf-8") as fh:
+            for r in csv.DictReader(fh):
+                t_by[r["name"]] = float(r["t"])
     inl_by = {}
     if residuals_csv.exists():
-        for r in csv.DictReader(open(residuals_csv, newline="")):
-            inl_by[r["name"]] = r.get("inlier") == "1"
+        with open(residuals_csv, newline="", encoding="utf-8") as fh:
+            for r in csv.DictReader(fh):
+                inl_by[r["name"]] = r.get("inlier") == "1"
     out = []
-    for r in csv.DictReader(open(cameras_csv, newline="")):
-        if r.get("registered") != "1":
-            continue
-        out.append((r["name"], float(r["E"]), float(r["N"]), float(r["U"]),
-                    t_by.get(r["name"]), inl_by.get(r["name"], False)))
+    with open(cameras_csv, newline="", encoding="utf-8") as fh:
+        for r in csv.DictReader(fh):
+            if r.get("registered") != "1":
+                continue
+            out.append((r["name"], float(r["E"]), float(r["N"]), float(r["U"]),
+                        t_by.get(r["name"]), inl_by.get(r["name"], False)))
     return out
 
 

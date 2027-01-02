@@ -142,13 +142,13 @@ def enqueue(job_id: str) -> None:
 
 def _spawn(job_id: str) -> subprocess.Popen:
     """Launch the CLI runner as an isolated subprocess. Patched out in tests."""
-    log = open(jobs_root() / job_id / "input" / "runner.log", "wb")
     flags = subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
-    return subprocess.Popen(
-        [sys.executable, "-m", "logoscarto.cli", "run", "--job", job_id],
-        cwd=str(BACKEND_DIR), stdout=log, stderr=subprocess.STDOUT,
-        creationflags=flags,
-    )
+    with open(jobs_root() / job_id / "input" / "runner.log", "wb") as log:
+        return subprocess.Popen(
+            [sys.executable, "-m", "logoscarto.cli", "run", "--job", job_id],
+            cwd=str(BACKEND_DIR), stdout=log, stderr=subprocess.STDOUT,
+            creationflags=flags,
+        )
 
 
 def _run_one(job_id: str) -> None:

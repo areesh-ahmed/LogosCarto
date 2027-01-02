@@ -12,7 +12,7 @@ A static audit of the LogosCarto repository covering bugs, security gaps, geospa
 | :--- | :---: | :--- |
 | **Critical** | 5 (5 fixed) | C1–C5 fixed (downsampling crash, `cancel()` without Docker, `..` path check, unvalidated `rerun_from`, optional API key auth & rate limiting) |
 | **High** | 11 (11 fixed) | H1–H11 fixed (preset keyframe cap, ODM ENU mesh alignment, ODM validate metrics, no fake confidence colors, safe `scaleInfoFor` default, upload limit parity & early 413, strict JSON without `NaN`, SPA fallback, job deletion & disk-space check, stale artifact cleanup, backend-anchored relative paths) |
-| **Medium** | 14 | Unclosed file handles, concurrent `.tmp` race, 4K RAM blowup in masking, missing LAZ dep, unguarded grid/raster OOMs, hardcoded CORS, VFR/rel_alt/GPS edge cases, frontend error parsing & mock mismatches |
+| **Medium** | 14 (1 fixed) | M1 fixed; M2–M14 remaining |
 | **Low** | 10 | Missing `LICENSE` & CI, unpinned deps, large unsplit JS bundle, unused/stale files, minor doc drift and UI polish |
 
 ---
@@ -99,10 +99,9 @@ A static audit of the LogosCarto repository covering bugs, security gaps, geospa
 
 ## Medium
 
-### M1. Unclosed file handles in `jobs._spawn()` and `export._registered_cameras()`
-- **Where:** [jobs.py](file:///c:/Users/WIN11/LogosCarto/backend/api/jobs.py#L111), [export.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/stages/export.py#L64-L71)
-- **Impact:** Descriptor leaks in long-running API processes and Windows file-locking issues when deleting/moving job directories.
-- **Fix:** Use `with open(...)` context managers (close parent's handle right after `Popen()` returns).
+### M1. [FIXED] Unclosed file handles in `jobs._spawn()` and `export._registered_cameras()`
+- **Where:** [jobs.py](file:///c:/Users/WIN11/LogosCarto/backend/api/jobs.py#L143-L152), [export.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/stages/export.py#L60-L80)
+- **Fix applied:** Wrapped `runner.log` in `with open(...)` so the parent handle closes immediately after `subprocess.Popen()`, and wrapped all three CSV reads in `export._registered_cameras()` in `with open(..., newline="", encoding="utf-8")`.
 
 ### M2. Concurrent writes race on fixed `.tmp` filename
 - **Where:** [jobs.py](file:///c:/Users/WIN11/LogosCarto/backend/api/jobs.py#L69), [pipeline.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/pipeline.py#L89)
