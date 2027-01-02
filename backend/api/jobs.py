@@ -16,6 +16,7 @@ import secrets
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
@@ -93,16 +94,21 @@ def _sanitize_json(obj):
 
 
 def write_status(job_dir: Path, patch: dict) -> dict:
-    """Atomic merge-write of ``status.json`` (temp file + os.replace)."""
+    """Atomic merge-write of ``status.json`` using a unique temp file + os.replace."""
     cur = _read_status(job_dir)
     cur.update(patch)
     cur["updated_at"] = _now_iso()
-    tmp = job_dir / "status.json.tmp"
-    tmp.write_text(
-        json.dumps(_sanitize_json(cur), indent=2, allow_nan=False),
-        encoding="utf-8",
-    )
-    os.replace(tmp, job_dir / "status.json")
+    target = job_dir / "status.json"
+    data = json.dumps(_sanitize_json(cur), indent=2, allow_nan=False)
+    fd, tmp_name = tempfile.mkstemp(dir=str(job_dir), prefix=".status.", suffix=".tmp")
+    tmp = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(data)
+        os.replace(tmp, target)
+    except Exception:
+        tmp.unlink(missing_ok=True)
+        raise
     return cur
 
 

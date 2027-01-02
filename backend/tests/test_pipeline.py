@@ -135,3 +135,15 @@ def test_force_from_cleans_stale_outputs_and_preserves_opensfm_on_remesh(tmp_pat
     # Full ODM rerun without rerun_from clears odm/opensfm too
     pipeline.run_job(paths.root, JobConfig(engine="odm", force_from="odm"))
     assert not opensfm_marker.exists()
+
+
+def test_job_lock_rejects_concurrent_run(tmp_path, monkeypatch):
+    monkeypatch.setattr(pipeline, "STAGES", [("a", _mk_stage("a", {}))])
+    job_dir = tmp_path / "job"
+    job_dir.mkdir(parents=True)
+    with pipeline._job_lock(job_dir):
+        with pytest.raises(RuntimeError, match="already running"):
+            pipeline.run_job(job_dir, JobConfig())
+    # Lock released cleanly afterward
+    state = pipeline.run_job(job_dir, JobConfig())
+    assert state["state"] == "done"

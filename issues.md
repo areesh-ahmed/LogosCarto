@@ -103,11 +103,9 @@ A static audit of the LogosCarto repository covering bugs, security gaps, geospa
 - **Where:** [jobs.py](file:///c:/Users/WIN11/LogosCarto/backend/api/jobs.py#L143-L152), [export.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/stages/export.py#L60-L80)
 - **Fix applied:** Wrapped `runner.log` in `with open(...)` so the parent handle closes immediately after `subprocess.Popen()`, and wrapped all three CSV reads in `export._registered_cameras()` in `with open(..., newline="", encoding="utf-8")`.
 
-### M2. Concurrent writes race on fixed `.tmp` filename
-- **Where:** [jobs.py](file:///c:/Users/WIN11/LogosCarto/backend/api/jobs.py#L69), [pipeline.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/pipeline.py#L89)
-- **Cause:** Both write to `status.json.tmp` / `<name>.tmp` without a unique temp filename (and there is no job lockfile preventing simultaneous CLI + API runs on the same `job_id`).
-- **Impact:** Race conditions between the API `cancel()` path, worker thread, and subprocess can corrupt or lose `status.json` updates (`FileNotFoundError` / `PermissionError` on `os.replace`).
-- **Fix:** Use `tempfile.NamedTemporaryFile(dir=path.parent, delete=False)` for atomic writes, and add a per-job lockfile.
+### M2. [FIXED] Concurrent writes race on fixed `.tmp` filename
+- **Where:** [jobs.py](file:///c:/Users/WIN11/LogosCarto/backend/api/jobs.py#L72-L90), [pipeline.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/pipeline.py#L102-L170)
+- **Fix applied:** Replaced fixed `.tmp` filenames with `tempfile.mkstemp()` + cleanup on error in both `jobs.write_status()` and `pipeline._atomic_write_json()`, and added a portable non-blocking `_job_lock()` (`msvcrt` / `fcntl`) on `<job_dir>/.job.lock` around `run_job()`. Added regression test in `test_pipeline.py`.
 
 ### M3. `masking` stage loads all full-res keyframes into RAM and uses huge CPU erosion kernels
 - **Where:** [masking.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/stages/masking.py#L152-L185)

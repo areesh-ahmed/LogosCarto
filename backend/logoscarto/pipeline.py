@@ -8,8 +8,10 @@ import math
 import os
 import shutil
 import sys
+import tempfile
 import time
 import traceback
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -102,21 +104,67 @@ def _sanitize_json(obj):
 
 
 def _atomic_write_json(path: Path, payload) -> None:
-    """Write JSON via a temp file + os.replace, retrying the replace on Windows
-    where a virus scanner or indexer can briefly lock the destination."""
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(
-        json.dumps(_sanitize_json(payload), indent=2, allow_nan=False),
-        encoding="utf-8",
-    )
-    for attempt in range(10):
-        try:
-            os.replace(tmp, path)
-            return
-        except PermissionError:
-            if attempt == 9:
-                raise
-            time.sleep(0.05)
+    """Write JSON via a unique temp file + os.replace, retrying the replace on
+    Windows where a virus scanner or indexer can briefly lock the destination."""
+    data = json.dumps(_sanitize_json(payload), indent=2, allow_nan=False)
+    fd, tmp_name = tempfile.mkstemp(dir=str(path.parent), prefix=f".{path.name}.", suffix=".tmp")
+    tmp = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(data)
+        for attempt in range(10):
+            try:
+                os.replace(tmp, path)
+                return
+            except PermissionError:
+                if attempt == 9:
+                    raise
+                time.sleep(0.05)
+    except Exception:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
+@contextmanager
+def _job_lock(job_dir: Path):
+    """Acquire a non-blocking cross-process lock on ``<job_dir>/.job.lock``."""
+    lock_path = job_dir / ".job.lock"
+    fh = open(lock_path, "a+b")
+    locked = False
+    try:
+        if os.name == "nt":
+            import msvcrt
+
+            fh.seek(0)
+            try:
+                msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+                locked = True
+            except OSError as exc:
+                raise RuntimeError(f"job {job_dir.name!r} is already running") from exc
+        else:
+            import fcntl
+
+            try:
+                fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                locked = True
+            except BlockingIOError as exc:
+                raise RuntimeError(f"job {job_dir.name!r} is already running") from exc
+        yield
+    finally:
+        if locked:
+            try:
+                if os.name == "nt":
+                    import msvcrt
+
+                    fh.seek(0)
+                    msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
+                else:
+                    import fcntl
+
+                    fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+            except OSError:
+                pass
+        fh.close()
 
 
 @dataclass
@@ -310,6 +358,11 @@ def run_job(job_dir, cfg: JobConfig) -> dict:
     """Run every registered stage in order, with caching and status updates."""
 
     paths = JobPaths.for_job(job_dir).ensure()
+    with _job_lock(paths.root):
+        return _run_job_locked(paths, cfg)
+
+
+def _run_job_locked(paths: JobPaths, cfg: JobConfig) -> dict:
     job_id = paths.root.name
     logger, stage_filter, handlers = _setup_logging(job_id, paths.log_txt)
 
