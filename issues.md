@@ -111,11 +111,9 @@ A static audit of the LogosCarto repository covering bugs, security gaps, geospa
 - **Where:** [masking.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/stages/masking.py#L106-L120), [masking.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/stages/masking.py#L168-L214)
 - **Fix applied:** Streamed frame loading and inference in batches of `mcfg.batch` instead of buffering all keyframes in RAM, and added `_grow_ignore_mask()` which erodes large (>1024 px) masks at downscaled resolution using an elliptical kernel and bitwise-ANDs with the original mask.
 
-### M4. Missing LAZ decompression dependency (`lazrs` / `laszip`)
-- **Where:** [normalize.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/engines/normalize.py#L168), [requirements.txt](file:///c:/Users/WIN11/LogosCarto/backend/requirements.txt)
-- **Cause:** `normalize_pointcloud()` falls back to `odm_georeferenced_model.laz` and calls `laspy.read(...)`, which requires `lazrs` or `laszip` — neither is in `backend/requirements.txt`.
-- **Impact:** If ODM outputs `.laz` instead of `.las`, point-cloud normalization silently fails and logs a warning while dropping the cloud.
-- **Fix:** Add `laspy[lazrs]` (or `lazrs`) to `backend/requirements.txt`.
+### M4. [FIXED] Missing LAZ decompression dependency (`lazrs` / `laszip`)
+- **Where:** [requirements.txt](file:///c:/Users/WIN11/LogosCarto/backend/requirements.txt#L28)
+- **Fix applied:** Changed `laspy` to `laspy[lazrs]` so `odm_georeferenced_model.laz` can be decompressed cleanly during ODM normalization.
 
 ### M5. ODM `normalize` lacks real accuracy metrics, camera poses, and `inlier` flags
 - **Where:** [normalize.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/engines/normalize.py#L365), [normalize.py](file:///c:/Users/WIN11/LogosCarto/backend/logoscarto/engines/normalize.py#L433-L443)

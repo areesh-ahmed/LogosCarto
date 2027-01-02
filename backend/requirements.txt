@@ -25,7 +25,7 @@ fast-simplification     # quadric decimation
 
 # Geo
 pyproj          # WGS84 <-> ECEF/ENU, UTM
-laspy
+laspy[lazrs]    # LAS + LAZ decompression for ODM point clouds
 rasterio
 
 # AI — dynamic-object segmentation masks
